@@ -97,6 +97,9 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .report-filters { grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 22px; margin:23px 0; }
 .report-filters input,.report-filters select { min-height:45px; }
 .report-table-wrap { width:100%; max-width:100%; margin-top:22px; border-top:1px solid var(--line); border-radius:10px; }
+.report-table-wrap:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+.report-clear-filters { min-height:44px; }
+.receipt-field-error { display:block; margin:0; padding:8px 10px; font-size:13px; font-weight:400; }
 .report-table th { padding:14px; background:var(--surface-muted); color:var(--muted); font-size:11px; letter-spacing:.035em; }
 .report-table td { padding:16px 14px; font-size:13px; }
 .report-table tbody tr:hover { background:var(--ivory); }

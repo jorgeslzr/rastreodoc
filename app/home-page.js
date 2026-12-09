@@ -319,6 +319,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [activeView, setActiveView] = useState(initialView);
   const [receiptCaseSearch, setReceiptCaseSearch] = useState("");
   const [receiptDrafts, setReceiptDrafts] = useState({});
+  const [receiptErrorDocumentId, setReceiptErrorDocumentId] = useState(null);
   const [reportMovements, setReportMovements] = useState([]);
   const [reportStatus, setReportStatus] = useState("");
   const [reportType, setReportType] = useState("");
@@ -1232,9 +1233,11 @@ export default function HomePage({ initialView = "panel" } = {}) {
   async function registerReceiptSend(document) {
     const cleanReceipt = (receiptDrafts[document.id] ?? "").trim();
     if (!isIsaiDocument(document) && !cleanReceipt) {
-      setMessage({ type: "error", text: "Escribe el número de boleta antes de marcar el documento como enviado." });
+      setReceiptErrorDocumentId(document.id);
+      window.requestAnimationFrame(() => window.document.getElementById(`receipt-number-${document.id}`)?.focus());
       return;
     }
+    setReceiptErrorDocumentId(null);
     const result = await persistDocumentChange(document, {
       status: "ENVIADO",
       receiptNumber: cleanReceipt || null,
@@ -1467,13 +1470,29 @@ export default function HomePage({ initialView = "panel" } = {}) {
     URL.revokeObjectURL(url);
   }
 
+  function clearReportFilters() {
+    setReportAlert("");
+    setReportCase("");
+    setReportStart("");
+    setReportEnd("");
+    setReportStatus("");
+    setReportType("");
+    setReportAgency("");
+    setReportLawyer("");
+    setReportAuxiliary("");
+    setReportDaySort("");
+  }
+
   function openPrintableReport(autoPrint) {
     if (reportRangeError) {
       setMessage({ type: "error", text: reportRangeError });
       return;
     }
     const popup = window.open("", "_blank", "width=1100,height=750");
-    if (!popup) return;
+    if (!popup) {
+      setMessage({ type: "error", text: "El navegador bloqueó la ventana del reporte. Permite las ventanas emergentes para este sitio y vuelve a intentarlo." });
+      return;
+    }
     const rows = filteredReportDocuments.map((movement) => `<tr><td>${escapeHtml(movement.date_label)}</td><td>${elapsedDays(movement.occurred_at, currentTime)}</td><td>${escapeHtml(movement.documents?.case_files?.number)}</td><td>${escapeHtml(movement.documents?.auxiliaries?.name || "—")}</td><td>${escapeHtml(movement.documents ? formatDocumentName(movement.documents) : "")}</td><td>${escapeHtml(deedColumn(movement.documents, "folio_forma") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "municipality") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "cadastral_file_number") || "—")}</td><td>${escapeHtml(movement.documents?.lawyers?.name || "—")}</td><td>${escapeHtml(movement.documents?.agencies?.name)}</td><td>${escapeHtml(formatStatus(movement.documents?.status))}</td><td>${escapeHtml(movement.receipt_number || "—")}</td><td class="signature-line"></td><td class="signature-line"></td></tr>`).join("");
     const alertLabel = reportAlert === "SENT_OVERDUE" ? "Enviados vencidos" : reportAlert === "REJECTED_OVERDUE" ? "Rechazados vencidos" : "";
     const filters = [alertLabel && `Seguimiento: ${alertLabel}`, reportCase && `Expediente: ${reportCase}`, reportStart && `Desde: ${reportStart}`, reportEnd && `Hasta: ${reportEnd}`, reportStatus && `Estatus: ${formatStatus(reportStatus)}`, reportType && `Tipo: ${reportType}`, reportAgency && `Dependencia: ${reportAgency}`, reportLawyer && `Abogado: ${lawyers.find(({ id }) => id === reportLawyer)?.name}`, reportAuxiliary && `Auxiliar: ${auxiliaries.find(({ id }) => id === reportAuxiliary)?.name}`].filter(Boolean).join(" · ") || "Todos los movimientos";
@@ -1604,6 +1623,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       && (!reportCase.trim() || caseNumber.toLocaleLowerCase("es-MX").includes(reportCase.trim().toLocaleLowerCase("es-MX")));
   });
   const filteredReportDocuments = sortByElapsedTime(matchingReportDocuments, reportDaySort, (movement) => movement.occurred_at, currentTime);
+  const hasActiveReportFilters = Boolean(reportAlert || reportCase.trim() || reportStart || reportEnd || reportStatus || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort);
   const casePreviewDocuments = casePreview
     ? documents.filter((document) => document.case_files.number === casePreview)
     : [];
@@ -1749,7 +1769,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <button onClick={() => showQr(lastCreatedDocument)} disabled={Boolean(qrTask)}><Icon name="qr" />Ver e imprimir QR</button>
       </section>}
       </>}
-      {message && message.scope !== "caseCreation" && !(message.scope === "documentDeletion" && deletePreview) && <div role="status" aria-live="polite" className={`notice page-notice ${message.type}`}>{message.text}</div>}
+      {message && message.scope !== "caseCreation" && !(message.scope === "documentDeletion" && deletePreview) && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice page-notice ${message.type}`}>{message.text}</div>}
       {pendingSave && <div className="page-notice"><button className="secondary" onClick={verifyPendingSave} disabled={busy}>{busy ? "Verificando…" : "Verificar guardado"}</button></div>}
       {pendingCreation && <div className="page-notice"><button className="secondary" onClick={verifyDocumentCreation} disabled={busy}>{busy ? "Verificando…" : "Verificar alta"}</button></div>}
       {activeView !== "alta" && caseFeedback}
@@ -1766,7 +1786,11 @@ export default function HomePage({ initialView = "panel" } = {}) {
           {receiptDocuments.map((document) => (
             <article className="receipt-row" key={document.id}>
               <div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name}</span></div>
-              {isIsaiDocument(document) ? <span>ISAI no requiere número de boleta.</span> : <label>Número de boleta<input value={receiptDrafts[document.id] ?? ""} disabled={documentSaveBlocked} onChange={(event) => setReceiptDrafts((current) => ({ ...current, [document.id]: event.target.value }))} placeholder="Ejemplo: B-12345" maxLength="100" /></label>}
+              {isIsaiDocument(document) ? <span>ISAI no requiere número de boleta.</span> : <label>Número de boleta<input id={`receipt-number-${document.id}`} value={receiptDrafts[document.id] ?? ""} disabled={documentSaveBlocked} onChange={(event) => {
+                const value = event.target.value;
+                setReceiptDrafts((current) => ({ ...current, [document.id]: value }));
+                if (receiptErrorDocumentId === document.id && value.trim()) setReceiptErrorDocumentId(null);
+              }} placeholder="Ejemplo: B-12345" maxLength="100" aria-invalid={receiptErrorDocumentId === document.id || undefined} aria-describedby={receiptErrorDocumentId === document.id ? `receipt-error-${document.id}` : undefined} />{receiptErrorDocumentId === document.id && <span id={`receipt-error-${document.id}`} className="notice error receipt-field-error" role="alert">Escribe el número de boleta antes de marcar el documento como enviado.</span>}</label>}
               <button onClick={() => registerReceiptSend(document)} disabled={documentSaveBlocked}>{isIsaiDocument(document) ? "Marcar ENVIADO sin boleta" : "Marcar ENVIADO"}</button>
             </article>
           ))}
@@ -1859,7 +1883,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       {activeView === "reportes" && <section className="reports-section">
         <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Reporte por fecha y tipo de documento</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
-        <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Exportar a Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Ver PDF</ActionButton></div>
+        <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
         {reportRangeError && <p role="alert" className="notice error">{reportRangeError}</p>}
         <div className="report-filters">
           <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
@@ -1874,7 +1898,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
           <label>Auxiliar<select value={reportAuxiliary} onChange={(event) => setReportAuxiliary(event.target.value)}><option value="">Todos</option>{auxiliaries.map((auxiliaryRecord) => <option key={auxiliaryRecord.id} value={auxiliaryRecord.id}>{auxiliaryRecord.name}</option>)}</select></label>
           <label>Ordenar por días<select value={reportDaySort} onChange={(event) => setReportDaySort(event.target.value)}><option value="">Orden original</option><option value="desc">Más días primero</option><option value="asc">Menos días primero</option></select></label>
         </div>
-        <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
+        {hasActiveReportFilters && <button type="button" className="secondary report-clear-filters" onClick={clearReportFilters}>Limpiar filtros</button>}
+        <div className="report-table-wrap" role="region" aria-label="Tabla de reportes. Desplázate horizontalmente para ver todas las columnas." tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
           {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong></td><td>{movement.documents?.case_files?.number}</td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
           {filteredReportDocuments.length === 0 && <tr><td colSpan="12">{reportRangeError ? "Revisa el rango de fechas." : "No hay documentos que coincidan con estos filtros."}</td></tr>}
         </tbody></table></div>
