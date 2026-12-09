@@ -305,7 +305,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [rejectionReason, setRejectionReason] = useState("");
   const [movementNotes, setMovementNotes] = useState("");
   const [receiptNumber, setReceiptNumber] = useState("");
-  const [manualMovementReady, setManualMovementReady] = useState(false);
+  const [individualSend, setIndividualSend] = useState(false);
+  const [receiptRequired, setReceiptRequired] = useState(false);
   const [editPreview, setEditPreview] = useState(null);
   const [correctedStatus, setCorrectedStatus] = useState("");
   const [correctedDocumentLabel, setCorrectedDocumentLabel] = useState("");
@@ -332,6 +333,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [casePreview, setCasePreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const scanInputRef = useRef(null);
+  const scanReceiptRef = useRef(null);
+  const individualSendHeadingRef = useRef(null);
   const [message, setMessage] = useState(null);
   const [currentRole, setCurrentRole] = useState(null);
   const [currentUsername, setCurrentUsername] = useState("");
@@ -375,8 +378,13 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const reportRangeError = reportDateRangeError(reportStart, reportEnd);
 
   useEffect(() => {
-    if (activeView === "escanear" && !documentSaveBlocked) scanInputRef.current?.focus();
-  }, [activeView, documentSaveBlocked]);
+    if (activeView !== "escanear" || documentSaveBlocked) return;
+    if (individualSend || receiptRequired) {
+      (scanReceiptRef.current ?? individualSendHeadingRef.current)?.focus();
+    } else {
+      scanInputRef.current?.focus();
+    }
+  }, [activeView, documentSaveBlocked, individualSend, receiptRequired]);
 
   useEffect(() => {
     if (!pendingCreation && !pendingSave && !pendingCaseCreation && !pendingDeletion) return;
@@ -389,6 +397,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }, [pendingCreation, pendingSave, pendingCaseCreation, pendingDeletion]);
 
   function openView(view) {
+    if (activeView === "escanear" && view !== "escanear") {
+      setScanMode("");
+      setIndividualSend(false);
+      setScannedDocument(null);
+      setScanToken("");
+      setReceiptRequired(false);
+      setReceiptNumber("");
+      setRejectionReason("");
+      setMovementNotes("");
+    }
     setActiveView(view);
   }
 
@@ -1031,14 +1049,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
     setReceiptNumber("");
     setRejectionReason("");
     setMovementNotes("");
-    setManualMovementReady(false);
+    setReceiptRequired(false);
+    if (individualSend) setScannedDocument(null);
+    setIndividualSend(false);
     setEditPreview(null);
     await refreshReportAfterSave(`Guardado confirmado. Estatus actual: ${formatStatus(result.document.status)}.`);
   }
 
   async function scanDocument(event) {
     event.preventDefault();
-    if (deletionClient.hasPending()) return;
+    if (individualSend || (scanMode && receiptRequired) || deletionClient.hasPending()) return;
     if (scanInFlight.current || operationClient.isInFlight() || operationClient.hasPending()
       || creationInFlight.current || creationClient.hasPending()) return;
     const token = normalizeScannedToken(scanToken);
@@ -1064,9 +1084,10 @@ export default function HomePage({ initialView = "panel" } = {}) {
         return;
       }
       setScannedDocument(data);
-      setManualMovementReady(false);
+      setReceiptRequired(false);
       setScanToken("");
       if (scanMode) await registerMovement(scanMode, data);
+      else setReceiptNumber("");
     } finally {
       scanInFlight.current = false;
       setProcessingScan(false);
@@ -1081,20 +1102,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   function activateScanMode(status) {
     if (scanInFlight.current || operationClient.isInFlight() || operationClient.hasPending()) return;
-    if (scanMode === status) {
-      setScanMode("");
-      setManualMovementReady(false);
-      scanInputRef.current?.focus();
-      return;
-    }
+    const nextMode = scanMode === status ? "" : status;
 
-    if (["AUTORIZADO", "RECHAZADO"].includes(status)) {
-      const confirmed = window.confirm(`Activar modo ${formatStatus(status)}. Cada QR escaneado se guardará automáticamente con ese estatus. ¿Confirmas?`);
+    if (["AUTORIZADO", "RECHAZADO"].includes(nextMode)) {
+      const confirmed = window.confirm(`Activar modo ${formatStatus(nextMode)}. Cada QR escaneado se guardará automáticamente con ese estatus. ¿Confirmas?`);
       if (!confirmed) return;
     }
 
-    setScanMode(status);
-    setManualMovementReady(false);
+    setScanMode(nextMode);
+    if (scanMode === "ENVIADO" || receiptRequired) setReceiptNumber("");
+    setReceiptRequired(false);
     scanInputRef.current?.focus();
   }
 
@@ -1102,7 +1119,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
     if (!targetDocument || operationClient.isInFlight()) return;
     if (!scanMode && !confirmSensitiveMovement(status, targetDocument)) return;
     if (status === "ENVIADO" && !isIsaiDocument(targetDocument) && !receiptNumber.trim()) {
-      setMessage({ type: "error", text: "Escribe el número de boleta antes de registrar el envío." });
+      setMessage(null);
+      setReceiptRequired(true);
+      scanReceiptRef.current?.focus();
       return;
     }
     const result = await persistDocumentChange(targetDocument, {
@@ -1118,7 +1137,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
       setMovementNotes("");
     }
     if (["ENVIADO", "REENVIADO"].includes(result.recorded_status)) setReceiptNumber("");
-    setManualMovementReady(false);
+    setReceiptRequired(false);
+    if (individualSend) setScannedDocument(null);
+    setIndividualSend(false);
     await refreshReportAfterSave(`Movimiento registrado: ${formatStatus(result.recorded_status)}.`);
   }
 
@@ -1167,12 +1188,15 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }
 
   function prepareSend(document) {
-    if (operationClient.isInFlight() || operationClient.hasPending()) return;
+    if (documentSaveBlocked || scanInFlight.current || operationClient.hasPending()) return;
     setScannedDocument(document);
-    setScanMode("ENVIADO");
+    setScanMode("");
+    setScanToken("");
+    setReceiptRequired(false);
     setReceiptNumber("");
     setMovementNotes("");
-    setManualMovementReady(true);
+    setRejectionReason("");
+    setIndividualSend(true);
     setActiveView("escanear");
     reportRefreshVersion.current += 1;
     setMessage(null);
@@ -1483,6 +1507,17 @@ export default function HomePage({ initialView = "panel" } = {}) {
     {message?.scope === "caseCreation" && <div role="status" aria-live="polite" className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
     {pendingCaseCreation && <div className={activeView === "alta" ? "case-creation-verify" : "page-notice"}><ActionButton type="button" icon="check" className="secondary" onClick={verifyCaseCreation} disabled={busy}>{busy ? "Procesando expediente…" : "Verificar expediente"}</ActionButton></div>}
   </>;
+  const showReceiptError = receiptRequired && !receiptNumber.trim();
+  const qrEntryBlocked = documentSaveBlocked || Boolean(scanMode && receiptRequired);
+  const scanReceiptField = <div>
+    <label>{individualSend ? "Número de boleta" : scanMode ? "Número de boleta (excepto ISAI)" : "Número de boleta (solo para enviar)"}
+      <input ref={scanReceiptRef} value={receiptNumber} disabled={documentSaveBlocked}
+        onChange={(event) => setReceiptNumber(event.target.value)} maxLength="100"
+        aria-invalid={showReceiptError || undefined}
+        aria-describedby={showReceiptError ? "scan-receipt-error" : undefined} />
+    </label>
+    {showReceiptError && <p id="scan-receipt-error" className="notice error" role="alert">Escribe el número de boleta antes de registrar el envío.</p>}
+  </div>;
 
   return (
     <WorkspaceShell activeView={activeView} eyebrow={viewTitles[activeView][0]} title={viewTitles[activeView][1]}
@@ -1615,21 +1650,28 @@ export default function HomePage({ initialView = "panel" } = {}) {
         </div>}
       </section>}
       {activeView === "escanear" && <section className="scanner-section standalone">
-        <div className="scanner-heading"><div><p className="eyebrow">OPERACIÓN RÁPIDA</p><h2>Escanear varios documentos</h2></div><span>Selecciona una operación una sola vez y escanea todos los documentos</span></div>
-        <div className="scan-modes" aria-label="Operación automática al escanear">
-          {[["ENVIADO", "ENVIADO"], ["AUTORIZADO", "AUTORIZADO"], ["RECHAZADO", "RECHAZADO"]].map(([status, label]) => (
-            <button className={scanMode === status ? "active" : ""} key={status} onClick={() => activateScanMode(status)} disabled={documentSaveBlocked}>{label}</button>
-          ))}
+        <div className="scanner-heading">
+          {individualSend ? <h2 ref={individualSendHeadingRef} tabIndex={-1}>Registrar envío de un documento</h2> : <h2>Escanear documentos</h2>}
         </div>
-        <p className="scan-mode-help">{scanMode ? `Modo activo: ${formatStatus(scanMode)}. Cada lectura se guardará automáticamente.` : "Sin modo automático: escanea un documento y después elige la acción."}</p>
-        <p className="scan-mode-help">Si eliges ENVIADO y el documento ya tuvo un envío anterior, RASTREADOC lo registrará automáticamente como REINGRESADO.</p>
-        {scanMode === "ENVIADO" && <div className="quick-rejection"><label>Número de boleta (excepto ISAI)<input value={receiptNumber} disabled={documentSaveBlocked} onChange={(event) => setReceiptNumber(event.target.value)} placeholder="Captura la boleta de este documento" maxLength="100" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
-        {scanMode === "RECHAZADO" && <div className="quick-rejection"><label>Motivo para estos rechazos (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
-        <form className="scan-form" onSubmit={scanDocument}>
-          <input ref={scanInputRef} value={scanToken} onChange={(event) => setScanToken(event.target.value)} placeholder="Escanea el QR aquí" aria-label="Código QR" disabled={documentSaveBlocked} />
-          <ActionButton type="submit" icon="scan" disabled={documentSaveBlocked}>{busy || processingScan ? "Procesando…" : scanMode ? "Registrar lectura" : "Buscar documento"}</ActionButton>
-        </form>
-        <p className="scan-mode-help">Espera la confirmación en pantalla antes de escanear el siguiente documento.</p>
+        {!individualSend && <>
+          <form className="scan-form" onSubmit={scanDocument}>
+            <input ref={scanInputRef} value={scanToken} onChange={(event) => setScanToken(event.target.value)} placeholder="Escanea el QR aquí" aria-label="Código QR" disabled={qrEntryBlocked} />
+            <ActionButton type="submit" icon="scan" disabled={qrEntryBlocked}>{busy || processingScan ? "Procesando…" : scanMode ? "Registrar lectura" : "Buscar documento"}</ActionButton>
+          </form>
+          <p className="scan-mode-help" aria-live="polite">{scanMode ? `Modo activo: ${formatStatus(scanMode)}. Cada lectura se guardará automáticamente.` : "Sin modo automático: escanea un documento y después elige la acción."}</p>
+          <div className="scan-modes" role="group" aria-label="Operación automática al escanear">
+            {["ENVIADO", "AUTORIZADO", "RECHAZADO"].map((status) => (
+              <button className={scanMode === status ? "active" : ""} key={status} aria-pressed={scanMode === status} onClick={() => activateScanMode(status)} disabled={documentSaveBlocked}>{status}</button>
+            ))}
+          </div>
+          {scanMode && <button type="button" className="secondary quick-register" onClick={() => activateScanMode("")} disabled={documentSaveBlocked}>Desactivar modo automático</button>}
+          {scanMode === "ENVIADO" && <>
+            <p className="scan-mode-help">Si el documento ya tuvo un envío anterior, se registrará como REINGRESADO.</p>
+            <div className="quick-rejection">{scanReceiptField}<label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>
+          </>}
+          {scanMode === "RECHAZADO" && <div className="quick-rejection"><label>Motivo para estos rechazos (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
+          {scanMode && <p className="scan-mode-help">Espera la confirmación en pantalla antes de escanear el siguiente documento.</p>}
+        </>}
         {scannedDocument && (
           <div className="scan-result">
             <div className="document-summary">
@@ -1641,17 +1683,20 @@ export default function HomePage({ initialView = "panel" } = {}) {
               {isOutsideOffice(scannedDocument.status) && <div><span>Tiempo fuera</span><strong>{formatTimeOutside(scannedDocument.last_movement_at, currentTime)}</strong></div>}
             </div>
             {!scanMode && <div className="movement-fields">
-              {!isIsaiDocument(scannedDocument) && <label>Número de boleta (solo para enviar)<input value={receiptNumber} disabled={documentSaveBlocked} onChange={(event) => setReceiptNumber(event.target.value)} maxLength="100" /></label>}
-              <label>Motivo del rechazo (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label>
+              {!isIsaiDocument(scannedDocument) && scanReceiptField}
+              {!individualSend && <label>Motivo del rechazo (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label>}
               <label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label>
             </div>}
-            {!scanMode && <div className="movement-actions">
+            {individualSend ? <div className="movement-actions">
+              <button onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}><Icon name="send" />Registrar envío</button>
+              <button className="secondary" onClick={() => openView("consulta")} disabled={documentSaveBlocked}>Cancelar envío</button>
+            </div> : !scanMode && <div className="movement-actions">
               <button onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}><Icon name="send" />Enviar</button>
               <button onClick={() => registerMovement("EN_OFICINA")} disabled={documentSaveBlocked}><Icon name="history" />Recibir en oficina</button>
               <button onClick={() => registerMovement("AUTORIZADO")} disabled={documentSaveBlocked}><Icon name="check" />Autorizar</button>
               <button className="danger-button" onClick={() => registerMovement("RECHAZADO")} disabled={documentSaveBlocked}><Icon name="close" />Rechazar</button>
             </div>}
-            {scanMode && manualMovementReady && <button className="quick-register" onClick={() => registerMovement(scanMode)} disabled={documentSaveBlocked}>Registrar {formatStatus(scanMode)}</button>}
+            {scanMode === "ENVIADO" && receiptRequired && <button className="quick-register" onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}>Registrar envío</button>}
           </div>
         )}
       </section>}

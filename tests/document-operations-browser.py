@@ -1625,6 +1625,38 @@ window.print=()=>window.__printCalls.push({
         self.assertEqual(len(fixture.receipts), 1)
         self.assertEqual(len(fixture.movements), 1)
 
+    def test_individual_send_validates_receipt_and_returns_to_lookup_only(self):
+        page, fixture = self.open_app("normal", context_options={
+            "viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True,
+        })
+        self.visual_navigate(page, "Buscar")
+        page.locator(".document-row").first.get_by_role("button", name="Registrar envío", exact=True).click()
+        scanner = page.locator(".scanner-section")
+        qr = scanner.get_by_role("textbox", name="Código QR", exact=True)
+        receipt = scanner.get_by_role("textbox", name="Número de boleta", exact=True)
+        send = scanner.get_by_role("button", name="Registrar envío", exact=True)
+        expect(qr).not_to_be_visible()
+        expect(scanner.get_by_role("group", name="Operación automática al escanear")).not_to_be_visible()
+        send.click()
+        expect(receipt).to_be_focused()
+        expect(receipt).to_have_attribute("aria-invalid", "true")
+        expect(scanner.get_by_role("alert")).to_have_text("Escribe el número de boleta antes de registrar el envío.")
+        expect(scanner.get_by_role("alert")).to_be_in_viewport()
+        self.assertEqual(fixture.operations, [])
+
+        receipt.fill("BOLETA-INDIVIDUAL")
+        send.click()
+        expect(page.get_by_role("status")).to_contain_text("Movimiento registrado: ENVIADO.")
+        self.assertEqual(len(fixture.operations), 1)
+        self.assertEqual(fixture.operations[0]["p_document_id"], DOC_ID)
+        self.assertEqual(fixture.operations[0]["p_receipt_number"], "BOLETA-INDIVIDUAL")
+
+        expect(scanner.get_by_text("Sin modo automático:", exact=False)).to_be_visible()
+        qr.fill(fixture.document["qr_token"])
+        qr.press("Enter")
+        expect(scanner.get_by_role("button", name="Enviar", exact=True)).to_be_visible()
+        self.assertEqual(len(fixture.operations), 1)
+
     def test_delayed_scan_locks_qr_and_mode_until_its_operation_finishes(self):
         page, fixture = self.open_app("delayed_scan")
         page.get_by_role("navigation", name="Menú principal").get_by_role("button", name="Escanear", exact=True).click()
