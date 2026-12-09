@@ -334,6 +334,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [casePreview, setCasePreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const scanInputRef = useRef(null);
+  const caseSearchRef = useRef(null);
   const scanReceiptRef = useRef(null);
   const scanResultRef = useRef(null);
   const individualSendHeadingRef = useRef(null);
@@ -801,8 +802,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   function changeDocumentType(nextType) {
     setDocumentType(nextType);
     const mappedAgency = DOCUMENT_AGENCY_MAP[nextType.toLocaleUpperCase("es-MX")];
-    if (mappedAgency) setAgency(mappedAgency);
-    if (!nextType || nextType === "OTROS") setAgency("");
+    setAgency(mappedAgency ?? "");
     if (!isDeedType(nextType)) {
       setDeedEntries([emptyDeedEntry()]);
     }
@@ -868,7 +868,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       || operationClient.isInFlight() || operationClient.hasPending()) return;
     const selectedCase = caseFiles.find((caseFile) => caseFile.number.toLocaleLowerCase("es-MX") === caseSearch.trim().toLocaleLowerCase("es-MX"));
     if (!selectedCase) {
-      setMessage({ type: "error", text: "Selecciona un expediente existente de la búsqueda." });
+      setMessage({ scope: "caseSearch", type: "error", text: "El número debe coincidir con un expediente existente. Selecciónalo de la lista o verifica que esté guardado." });
+      caseSearchRef.current?.focus();
       return;
     }
     if (!documentType.trim() || !agency.trim() || !lawyerId || !auxiliaryId) return;
@@ -1647,7 +1648,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
     archivados: ["CONTROL", "Documentos archivados"],
   };
   const caseFeedback = <>
-    {message?.scope === "caseCreation" && <div role="status" aria-live="polite" className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
+    {message?.scope === "caseCreation" && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
     {pendingCaseCreation && <div className={activeView === "alta" ? "case-creation-verify" : "page-notice"}><ActionButton type="button" icon="check" className="secondary" onClick={verifyCaseCreation} disabled={busy}>{busy ? "Procesando expediente…" : "Verificar expediente"}</ActionButton></div>}
   </>;
   const showReceiptError = receiptRequired && !receiptNumber.trim();
@@ -1738,7 +1739,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <form className="panel case-panel" onSubmit={createDocument}>
         <div><h2>Agregar documento</h2><p>Elige el expediente y captura los datos. Puedes agregar varias veces el mismo tipo de documento.</p></div>
         <fieldset className="document-fields" disabled={documentSaveBlocked}>
-        <label>Buscar expediente<input list="case-files" value={caseSearch} onChange={(event) => setCaseSearch(event.target.value)} placeholder="Escribe parte del número" required /></label>
+        <label>Expediente existente<input ref={caseSearchRef} list="case-files" value={caseSearch} onChange={(event) => { setCaseSearch(event.target.value); if (message?.scope === "caseSearch") setMessage(null); }} placeholder="Escribe o selecciona el número completo" aria-invalid={message?.scope === "caseSearch" || undefined} aria-describedby={message?.scope === "caseSearch" ? "case-search-error" : undefined} required /></label>
+        {message?.scope === "caseSearch" && <p id="case-search-error" className="notice error" role="alert">{message.text}</p>}
         <datalist id="case-files">{caseFiles.map((caseFile) => <option key={caseFile.id} value={caseFile.number} />)}</datalist>
         <label>Tipo de documento<select value={documentType} onChange={(event) => changeDocumentType(event.target.value)} required><option value="">Seleccionar tipo</option>{availableDocumentTypes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
         <label>Abogado<select value={lawyerId} onChange={(event) => setLawyerId(event.target.value)} required><option value="">Seleccionar abogado</option>{lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}</select></label>
@@ -1769,7 +1771,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <button onClick={() => showQr(lastCreatedDocument)} disabled={Boolean(qrTask)}><Icon name="qr" />Ver e imprimir QR</button>
       </section>}
       </>}
-      {message && message.scope !== "caseCreation" && !(message.scope === "documentDeletion" && deletePreview) && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice page-notice ${message.type}`}>{message.text}</div>}
+      {message && !["caseCreation", "caseSearch"].includes(message.scope) && !(message.scope === "documentDeletion" && deletePreview) && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice page-notice ${message.type}`}>{message.text}</div>}
       {pendingSave && <div className="page-notice"><button className="secondary" onClick={verifyPendingSave} disabled={busy}>{busy ? "Verificando…" : "Verificar guardado"}</button></div>}
       {pendingCreation && <div className="page-notice"><button className="secondary" onClick={verifyDocumentCreation} disabled={busy}>{busy ? "Verificando…" : "Verificar alta"}</button></div>}
       {activeView !== "alta" && caseFeedback}
