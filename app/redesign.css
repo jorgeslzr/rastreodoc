@@ -238,6 +238,11 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
   .reports-heading,.receipt-heading,.users-heading,.archived-heading,.documents-heading { align-items:flex-start; flex-direction:column; gap:14px; }
   .reports-heading h2,.receipt-heading h2,.catalogs-heading h2,.users-heading h2,.scanner-heading h2 { font-size:21px; }
   .report-filters,.document-filters,.catalogs-grid,.users-grid,.scan-form,.scan-modes,.movement-fields,.movement-actions,.quick-rejection,.receipt-row,.deed-fields { grid-template-columns:1fr; }
+  .scan-modes { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .scan-modes button { min-height:44px; padding:8px 4px; font-size:12px; line-height:1.2; }
+  .movement-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .movement-actions button { min-height:44px; padding:8px; }
+  .scan-result { scroll-margin-top:120px; }
   .report-actions button { flex:1; min-width:120px; }
   .operation-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .operation-strip span { padding:10px 6px; font-size:10px; }

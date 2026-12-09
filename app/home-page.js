@@ -334,10 +334,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const scanInputRef = useRef(null);
   const scanReceiptRef = useRef(null);
+  const scanResultRef = useRef(null);
   const individualSendHeadingRef = useRef(null);
   const caseModalRef = useRef(null);
   const historyModalRef = useRef(null);
+  const qrModalRef = useRef(null);
+  const editModalRef = useRef(null);
   const dialogReturnFocusRef = useRef(null);
+  const historyParentCaseRef = useRef(null);
+  const historyReturnFocusRef = useRef(null);
+  const activeDialogTypeRef = useRef(null);
   const [message, setMessage] = useState(null);
   const [currentRole, setCurrentRole] = useState(null);
   const [currentUsername, setCurrentUsername] = useState("");
@@ -379,6 +385,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const reportRefreshVersion = useRef(0);
   const documentSaveBlocked = busy || processingScan || Boolean(pendingSave) || pendingCreation || pendingCaseCreation || pendingDeletion;
   const reportRangeError = reportDateRangeError(reportStart, reportEnd);
+  const activeDialogType = editPreview ? "edit" : qrPreview ? "qr" : historyPreview ? "history" : casePreview ? "case" : null;
 
   useEffect(() => {
     if (activeView !== "escanear" || documentSaveBlocked) return;
@@ -390,22 +397,53 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }, [activeView, documentSaveBlocked, individualSend, receiptRequired]);
 
   useEffect(() => {
-    const dialog = historyPreview ? historyModalRef.current : casePreview ? caseModalRef.current : null;
+    if (activeView !== "escanear" || !scannedDocument || scanMode || individualSend) return;
+    window.requestAnimationFrame(() => scanResultRef.current?.focus());
+  }, [activeView, scannedDocument?.id, scanMode, individualSend]);
+
+  useEffect(() => {
+    const dialog = {
+      case: caseModalRef.current,
+      history: historyModalRef.current,
+      qr: qrModalRef.current,
+      edit: editModalRef.current,
+    }[activeDialogType];
     if (!dialog) {
+      activeDialogTypeRef.current = null;
       const origin = dialogReturnFocusRef.current;
       dialogReturnFocusRef.current = null;
       if (origin?.isConnected) window.requestAnimationFrame(() => origin.focus());
       return;
     }
 
+    const previousDialogType = activeDialogTypeRef.current;
+    activeDialogTypeRef.current = activeDialogType;
     const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const focusableElements = () => [...dialog.querySelectorAll(focusableSelector)];
-    window.requestAnimationFrame(() => (focusableElements()[0] ?? dialog).focus());
+    window.requestAnimationFrame(() => {
+      if (previousDialogType === "history" && activeDialogType === "case") {
+        const documentId = historyReturnFocusRef.current;
+        historyReturnFocusRef.current = null;
+        const trigger = [...dialog.querySelectorAll("[data-history-document-id]")]
+          .find((element) => element.dataset.historyDocumentId === documentId);
+        if (trigger?.isConnected) {
+          trigger.focus();
+          return;
+        }
+      }
+      (focusableElements()[0] ?? dialog).focus();
+    });
 
     function handleDialogKeydown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (historyPreview) setHistoryPreview(null);
+        if (activeDialogType === "history") {
+          const parentCase = historyParentCaseRef.current;
+          historyParentCaseRef.current = null;
+          setHistoryPreview(null);
+          if (parentCase) setCasePreview(parentCase);
+        } else if (activeDialogType === "qr") setQrPreview(null);
+        else if (activeDialogType === "edit") setEditPreview(null);
         else setCasePreview(null);
         return;
       }
@@ -431,7 +469,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
     document.addEventListener("keydown", handleDialogKeydown);
     return () => document.removeEventListener("keydown", handleDialogKeydown);
-  }, [casePreview, historyPreview]);
+  }, [activeDialogType]);
 
   useEffect(() => {
     if (!pendingCreation && !pendingSave && !pendingCaseCreation && !pendingDeletion) return;
@@ -928,6 +966,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   async function showQr(document) {
     if (qrWorkInFlight.current) return;
+    rememberDialogOrigin();
     qrWorkInFlight.current = true;
     setQrTask({ done: 0, total: 1 });
     setQrPreview({ document, dataUrl: null, error: false });
@@ -1219,8 +1258,13 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   async function showHistory(targetDocument) {
     const activeElement = window.document.activeElement;
-    if (!(activeElement instanceof HTMLElement) || !activeElement.closest(".modal-backdrop") || !dialogReturnFocusRef.current?.isConnected) {
-      dialogReturnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    if (casePreview) {
+      historyParentCaseRef.current = casePreview;
+      historyReturnFocusRef.current = targetDocument.id;
+    } else {
+      historyParentCaseRef.current = null;
+      historyReturnFocusRef.current = null;
+      rememberDialogOrigin(activeElement);
     }
     setBusy(true);
     const { data, error } = await supabase
@@ -1231,6 +1275,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
     setBusy(false);
 
     if (error) {
+      historyParentCaseRef.current = null;
+      historyReturnFocusRef.current = null;
       setMessage({ type: "error", text: "No fue posible consultar el historial." });
       return;
     }
@@ -1239,11 +1285,13 @@ export default function HomePage({ initialView = "panel" } = {}) {
     setHistoryPreview({ document: targetDocument, movements: data });
   }
 
+  function rememberDialogOrigin(activeElement = window.document.activeElement) {
+    if (!(activeElement instanceof HTMLElement) || activeElement.closest(".modal-backdrop") && dialogReturnFocusRef.current?.isConnected) return;
+    dialogReturnFocusRef.current = activeElement;
+  }
+
   function openCasePreview(caseNumber) {
-    const activeElement = window.document.activeElement;
-    if (!(activeElement instanceof HTMLElement) || !activeElement.closest(".modal-backdrop") || !dialogReturnFocusRef.current?.isConnected) {
-      dialogReturnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
-    }
+    rememberDialogOrigin();
     setCasePreview(caseNumber);
   }
 
@@ -1264,6 +1312,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   function prepareCorrection(document) {
     if (operationClient.isInFlight() || operationClient.hasPending()) return;
+    rememberDialogOrigin();
     reportRefreshVersion.current += 1;
     setMessage(null);
     setEditPreview(document);
@@ -1747,7 +1796,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           {scanMode && <p className="scan-mode-help">Espera la confirmación en pantalla antes de escanear el siguiente documento.</p>}
         </>}
         {scannedDocument && (
-          <div className="scan-result">
+          <div ref={scanResultRef} className="scan-result" role="region" aria-label={`Documento encontrado en expediente ${scannedDocument.case_files.number}`} tabIndex={-1}>
             <div className="document-summary">
               <div><span>Expediente</span><strong>{scannedDocument.case_files.number}</strong></div>
               <div><span>Documento</span><strong>{formatDocumentName(scannedDocument)}</strong></div>
@@ -1930,7 +1979,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
                     <strong>{formatOfficeDateTime(document.last_movement_at)}</strong>
                     {isOutsideOffice(document.status) && <small className="time-outside">Fuera: {formatTimeOutside(document.last_movement_at, currentTime)}</small>}
                   </div>
-                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
+                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" data-history-document-id={document.id} onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
                 </article>
               ))}
             </div>
@@ -1939,7 +1988,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {qrPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Código QR del documento">
-          <section className="qr-modal">
+          <section ref={qrModalRef} className="qr-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setQrPreview(null)} aria-label="Cerrar">×</button>
             <p className="eyebrow">CÓDIGO QR</p>
             <h2>Expediente {qrPreview.document.case_files.number}</h2>
@@ -1953,12 +2002,17 @@ export default function HomePage({ initialView = "panel" } = {}) {
       {historyPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Historial del documento">
           <section ref={historyModalRef} className="history-modal" tabIndex={-1}>
-            <button className="modal-close" onClick={() => setHistoryPreview(null)} aria-label="Cerrar">×</button>
+            <button className="modal-close" onClick={() => {
+              const parentCase = historyParentCaseRef.current;
+              historyParentCaseRef.current = null;
+              setHistoryPreview(null);
+              if (parentCase) setCasePreview(parentCase);
+            }} aria-label="Cerrar">×</button>
             <p className="eyebrow">HISTORIAL COMPLETO</p>
             <h2>{historyPreview.document.case_files.number}</h2>
             <p className="history-document-name">{formatDocumentName(historyPreview.document)} · {historyPreview.document.agencies.name}</p>
             <ol className="timeline">
-              {historyPreview.movements.map((movement) => (
+              {historyPreview.movements.length === 0 ? <li className="timeline-empty" role="status">Este documento no tiene movimientos registrados.</li> : historyPreview.movements.map((movement) => (
                 <li key={movement.id}><span>{formatOfficeDateTime(movement.occurred_at)}</span><strong className="document-status" data-status={movement.status}>{formatStatus(movement.status)}</strong>{movement.receipt_number && <p><b>Boleta:</b> {movement.receipt_number}</p>}{movement.rejection_reason && <p><b>Motivo:</b> {movement.rejection_reason}</p>}{movement.notes && <p><b>Observaciones:</b> {movement.notes}</p>}</li>
               ))}
             </ol>
@@ -1967,7 +2021,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {editPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Editar documento">
-          <form className="edit-modal" onSubmit={saveStatusCorrection}>
+          <form ref={editModalRef} className="edit-modal" tabIndex={-1} onSubmit={saveStatusCorrection}>
             <button type="button" className="modal-close" onClick={() => setEditPreview(null)} aria-label="Cerrar">×</button>
             <p className="eyebrow">CORRECCIÓN</p>
             <h2>Editar documento</h2>
