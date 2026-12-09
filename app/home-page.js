@@ -335,6 +335,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const scanInputRef = useRef(null);
   const scanReceiptRef = useRef(null);
   const individualSendHeadingRef = useRef(null);
+  const caseModalRef = useRef(null);
+  const historyModalRef = useRef(null);
+  const dialogReturnFocusRef = useRef(null);
   const [message, setMessage] = useState(null);
   const [currentRole, setCurrentRole] = useState(null);
   const [currentUsername, setCurrentUsername] = useState("");
@@ -385,6 +388,50 @@ export default function HomePage({ initialView = "panel" } = {}) {
       scanInputRef.current?.focus();
     }
   }, [activeView, documentSaveBlocked, individualSend, receiptRequired]);
+
+  useEffect(() => {
+    const dialog = historyPreview ? historyModalRef.current : casePreview ? caseModalRef.current : null;
+    if (!dialog) {
+      const origin = dialogReturnFocusRef.current;
+      dialogReturnFocusRef.current = null;
+      if (origin?.isConnected) window.requestAnimationFrame(() => origin.focus());
+      return;
+    }
+
+    const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusableElements = () => [...dialog.querySelectorAll(focusableSelector)];
+    window.requestAnimationFrame(() => (focusableElements()[0] ?? dialog).focus());
+
+    function handleDialogKeydown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (historyPreview) setHistoryPreview(null);
+        else setCasePreview(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = focusableElements();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleDialogKeydown);
+    return () => document.removeEventListener("keydown", handleDialogKeydown);
+  }, [casePreview, historyPreview]);
 
   useEffect(() => {
     if (!pendingCreation && !pendingSave && !pendingCaseCreation && !pendingDeletion) return;
@@ -1170,12 +1217,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
     await refreshReportAfterSave("Documento listo para enviar. Ya aparece en Boletas; al capturar su número se marcará como REINGRESADO.");
   }
 
-  async function showHistory(document) {
+  async function showHistory(targetDocument) {
+    const activeElement = window.document.activeElement;
+    if (!(activeElement instanceof HTMLElement) || !activeElement.closest(".modal-backdrop") || !dialogReturnFocusRef.current?.isConnected) {
+      dialogReturnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    }
     setBusy(true);
     const { data, error } = await supabase
       .from("movements")
       .select("id, status, occurred_at, receipt_number, rejection_reason, notes")
-      .eq("document_id", document.id)
+      .eq("document_id", targetDocument.id)
       .order("occurred_at", { ascending: false });
     setBusy(false);
 
@@ -1184,7 +1235,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
       return;
     }
 
-    setHistoryPreview({ document, movements: data });
+    if (casePreview) setCasePreview(null);
+    setHistoryPreview({ document: targetDocument, movements: data });
+  }
+
+  function openCasePreview(caseNumber) {
+    const activeElement = window.document.activeElement;
+    if (!(activeElement instanceof HTMLElement) || !activeElement.closest(".modal-backdrop") || !dialogReturnFocusRef.current?.isConnected) {
+      dialogReturnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    }
+    setCasePreview(caseNumber);
   }
 
   function prepareSend(document) {
@@ -1450,6 +1510,20 @@ export default function HomePage({ initialView = "panel" } = {}) {
     return matchesText && (!statusFilter || document.status === statusFilter);
   });
   const filteredDocuments = sortByElapsedTime(matchingDocuments, searchDaySort, (document) => document.last_movement_at, currentTime);
+  const activeDocumentsByCase = new Map();
+  for (const document of documents) {
+    const caseNumber = document.case_files?.number;
+    if (caseNumber) activeDocumentsByCase.set(caseNumber, (activeDocumentsByCase.get(caseNumber) ?? 0) + 1);
+  }
+  const visibleCaseNumbers = new Set(filteredDocuments.map((document) => document.case_files?.number).filter(Boolean));
+  const caseSearchResults = normalizedSearch
+    ? caseFiles.filter((caseFile) => caseFile.number.toLocaleLowerCase("es-MX").includes(normalizedSearch))
+      .map((caseFile) => {
+        const activeDocumentCount = activeDocumentsByCase.get(caseFile.number) ?? 0;
+        return visibleCaseNumbers.has(caseFile.number) ? null : { ...caseFile, activeDocumentCount };
+      })
+      .filter(Boolean)
+    : [];
   const statusCards = [
     ["EN_OFICINA", "Listos para enviar"], ["ENVIADO", "Enviados"],
     ["RECHAZADO", "Rechazados"], ["AUTORIZADO", "Autorizados"],
@@ -1713,12 +1787,21 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <option value="asc">Menos días primero</option>
           </select>
         </div>
-        {filteredDocuments.length === 0 ? <p className="empty-state">No hay documentos que coincidan con la búsqueda.</p> : (
+        {caseSearchResults.length > 0 && <div className="documents-list case-search-results" aria-label="Expedientes encontrados">
+          {caseSearchResults.map((caseFile) => (
+            <article className="document-row case-search-row" key={caseFile.id}>
+              <div className="document-row-main"><div><strong>Expediente {caseFile.number}</strong><span>{caseFile.activeDocumentCount === 0 ? "Sin documentos activos" : caseFile.activeDocumentCount === 1 ? "1 documento activo; no coincide con los filtros actuales." : `${caseFile.activeDocumentCount} documentos activos; ninguno coincide con los filtros actuales.`}</span></div></div>
+              <div className="row-actions"><button type="button" onClick={() => openCasePreview(caseFile.number)}><Icon name="document" />Ver expediente</button></div>
+            </article>
+          ))}
+        </div>}
+        {filteredDocuments.length === 0 && caseSearchResults.length === 0 && <p className="empty-state">{normalizedSearch ? "No se encontró ningún expediente ni documento con esa búsqueda." : statusFilter ? "No hay documentos con el estatus seleccionado." : "No hay documentos registrados."}</p>}
+        {filteredDocuments.length > 0 && (
           <div className="documents-list">
             {filteredDocuments.map((document) => (
               <article className="document-row" data-status={document.status} key={document.id}>
                 <div className="document-row-main">{document.status === "EN_OFICINA" && <label className="qr-select"><input type="checkbox" checked={selectedQrIds.includes(document.id)} onChange={() => toggleQrSelection(document.id)} /> QR</label>}<div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name} — {formatStatus(document.status)}</span>{["EN_OFICINA", "RECHAZADO", "ENVIADO", "REENVIADO"].includes(document.status) && <span className="time-outside">{statusTimeLabel(document.status)}: {formatTimeOutside(document.last_movement_at, currentTime)}</span>}</div></div>
-                <div className="row-actions"><button onClick={() => setCasePreview(document.case_files.number)}><Icon name="document" />Ver expediente</button>{canOperate && document.status === "RECHAZADO" && <button onClick={() => markRejectedDocumentReady(document)} disabled={documentSaveBlocked}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => prepareSend(document)}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => prepareCorrection(document)}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => showQr(document)}><Icon name="qr" />Ver QR</button>{canManageAll && <button className="archive-button" onClick={() => archiveDocument(document)}><Icon name="archive" />Archivar</button>}</div>
+                <div className="row-actions"><button onClick={() => openCasePreview(document.case_files.number)}><Icon name="document" />Ver expediente</button>{canOperate && document.status === "RECHAZADO" && <button onClick={() => markRejectedDocumentReady(document)} disabled={documentSaveBlocked}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => prepareSend(document)}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => prepareCorrection(document)}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => showQr(document)}><Icon name="qr" />Ver QR</button>{canManageAll && <button className="archive-button" onClick={() => archiveDocument(document)}><Icon name="archive" />Archivar</button>}</div>
               </article>
             ))}
           </div>
@@ -1816,7 +1899,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       {deletePreview && <DocumentDeletionDialog key={deletePreview.id} document={deletePreview} name={formatDocumentName(deletePreview)} busy={busy} pending={pendingDeletion} message={message?.scope === "documentDeletion" ? message : null} onClose={() => { if (!deletionInFlight.current && !deletionClient.hasPending()) { setDeletePreview(null); setMessage(null); } }} onDelete={deleteArchivedDocument} onVerify={() => deleteArchivedDocument(null, true)} />}
       {casePreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Expediente ${casePreview}`}>
-          <section className="case-modal">
+          <section ref={caseModalRef} className="case-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setCasePreview(null)} aria-label="Cerrar">×</button>
             <p className="eyebrow">EXPEDIENTE</p>
             <h2>{casePreview}</h2>
@@ -1847,7 +1930,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
                     <strong>{formatOfficeDateTime(document.last_movement_at)}</strong>
                     {isOutsideOffice(document.status) && <small className="time-outside">Fuera: {formatTimeOutside(document.last_movement_at, currentTime)}</small>}
                   </div>
-                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => { setCasePreview(null); showHistory(document); }}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
+                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
                 </article>
               ))}
             </div>
@@ -1869,7 +1952,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {historyPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Historial del documento">
-          <section className="history-modal">
+          <section ref={historyModalRef} className="history-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setHistoryPreview(null)} aria-label="Cerrar">×</button>
             <p className="eyebrow">HISTORIAL COMPLETO</p>
             <h2>{historyPreview.document.case_files.number}</h2>
