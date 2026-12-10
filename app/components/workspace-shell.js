@@ -80,12 +80,13 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
       <header className="workspace-topbar">
         <button type="button" className="menu-toggle" ref={menuToggle} aria-label="Abrir menú de navegación" aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen((open) => !open)}><Icon name="menu" /></button>
         <div className="topbar-brand"><Brand compact /></div>
-        <label className={`workspace-search${searchEnabled ? "" : " search-reference"}`}>
+        {searchEnabled ? <label className="workspace-search">
           <Icon name="search" /><span className="sr-only">Buscar documentos</span>
-          <input aria-label="Buscar documentos" value={searchEnabled ? search : ""} onChange={(event) => onSearch(event.target.value)} disabled={!searchEnabled}
-            placeholder={searchEnabled ? "Buscar expediente, documento o dependencia" : "Búsqueda disponible en la sección Buscar"}
-            title={searchEnabled ? "Buscar expediente, documento o dependencia" : "Disponible en la sección Buscar"} />
-        </label>
+          <input aria-label="Buscar documentos" value={search} onChange={(event) => onSearch(event.target.value)}
+            placeholder="Buscar expediente, documento o dependencia" title="Buscar expediente, documento o dependencia" />
+        </label> : <button type="button" className="workspace-search search-reference search-shortcut" onClick={() => navigate("consulta")} aria-label="Ir a Buscar documentos" title="Ir a Buscar documentos">
+          <Icon name="search" /><span>Ir a Buscar documentos</span>
+        </button>}
         <div className="topbar-account">
           <span className="notification-indicator" role="img" aria-label={overdueCount ? `${overdueCount} documentos con seguimiento vencido` : "Sin documentos con seguimiento vencido"} title="Seguimiento vencido de documentos">
             <Icon name="bell" />{overdueCount > 0 && <span className="notification-count">{overdueCount}</span>}
@@ -99,11 +100,11 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
         {priorityNotice}
         <div className="page-heading">
           <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>
-          <section className="summary-strip" aria-label="Indicadores de documentos">
+          {summaries.length > 0 && <section className="summary-strip" aria-label="Indicadores de documentos">
             {summaries.map((item) => <div className="summary-tile" key={item.label} role="group" aria-label={item.label}>
               <Icon name={item.icon} /><strong className="summary-value">{item.value.toLocaleString("es-MX")}</strong><span>{item.label}</span>
             </div>)}
-          </section>
+          </section>}
         </div>
         <nav className="section-menu" aria-label="Accesos de sección"><NavigationItems items={navigation} activeView={activeView} onNavigate={navigate} /></nav>
         {children}

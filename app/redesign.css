@@ -55,6 +55,8 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .workspace-search:focus-within { border-color:var(--gold); box-shadow:0 0 0 3px var(--focus-ring); }
 .workspace-search input:disabled { background:transparent; opacity:1; cursor:default; }
 .search-reference { color:var(--muted); }
+.workspace-search.search-shortcut { width:100%; font-family:inherit; font-size:14px; font-weight:400; text-align:left; cursor:pointer; }
+.workspace-search.search-shortcut:hover,.workspace-search.search-shortcut:focus-visible { border-color:var(--gold); background:var(--ivory); color:var(--ink); }
 .topbar-account { display:flex; align-items:center; gap:18px; flex-shrink:0; }
 .notification-indicator { position:relative; display:grid; place-items:center; width:36px; height:44px; color:var(--ink); }
 .notification-indicator > .ui-icon { width:25px; height:25px; }
@@ -96,6 +98,14 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .export-pdf .ui-icon { color:var(--danger); }
 .report-filters { grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 22px; margin:23px 0; }
 .report-filters input,.report-filters select { min-height:45px; }
+.report-primary-filters { margin-bottom:14px; }
+.report-advanced-filters { margin-bottom:16px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.report-advanced-filters > summary { padding:15px 2px; color:var(--ink); cursor:pointer; font-weight:600; }
+.report-advanced-filters > summary::marker { color:var(--gold-ink); }
+.report-advanced-filters > summary > span { display:inline-flex; align-items:center; gap:8px; }
+.report-advanced-filters > summary small { margin-left:12px; color:var(--muted); font-size:13px; font-weight:400; }
+.report-filter-count { padding:3px 8px; border-radius:999px; background:var(--surface-hover); color:var(--gold-ink); font-size:11px; }
+.report-secondary-filters { margin:0 0 18px; }
 .report-table-wrap { width:100%; max-width:100%; margin-top:22px; border-top:1px solid var(--line); border-radius:10px; }
 .report-table-wrap:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
 .report-clear-filters { min-height:44px; }
@@ -117,10 +127,17 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .welcome-card { padding:25px 28px; border-left:4px solid var(--gold); }
 .welcome-card h2 { font-size:25px; letter-spacing:-.025em; }
 .welcome-actions button,.row-actions button,.case-document-actions button { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+.dashboard-actions-heading,.dashboard-status-heading { margin:0 0 14px; }
+.dashboard-actions-heading h2,.dashboard-status-heading h2 { margin:0; color:var(--ink); font-size:22px; letter-spacing:-.02em; }
+.dashboard-actions-heading p,.dashboard-status-heading p { margin:5px 0 0; color:var(--muted); font-size:14px; }
+.dashboard-status-heading { margin-top:22px; }
 .quick-actions { grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
-.quick-action-card { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; min-height:148px; border-radius:17px; box-shadow:var(--card-shadow); }
+.quick-action-card { display:flex; align-items:center; justify-content:flex-start; gap:13px; min-height:92px; border-radius:14px; box-shadow:var(--card-shadow); text-align:left; }
 .quick-action-card:hover { border-color:var(--gold); background:var(--ivory); }
-.quick-action-card span { width:31px; height:31px; border-radius:10px; background:var(--surface-hover); color:var(--gold-ink); }
+.quick-action-card > .ui-icon { flex-shrink:0; width:26px; height:26px; color:var(--gold-ink); }
+.quick-action-copy { display:grid; gap:5px; min-width:0; }
+.quick-action-copy strong { color:var(--ink); }
+.quick-action-copy small { color:var(--muted); font-size:12px; line-height:1.35; }
 .dashboard-cards { grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; }
 .dashboard-card { min-height:106px; padding:18px; border-radius:16px; box-shadow:var(--card-shadow); }
 .dashboard-card:hover,.dashboard-card.active { border-color:var(--gold); background:var(--surface-hover); }
@@ -247,6 +264,7 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
   .movement-actions button { min-height:44px; padding:8px; }
   .scan-result { scroll-margin-top:120px; }
   .report-actions button { flex:1; min-width:120px; }
+  .report-advanced-filters > summary small { display:block; margin:5px 0 0; }
   .operation-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .operation-strip span { padding:10px 6px; font-size:10px; }
   .dashboard-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }

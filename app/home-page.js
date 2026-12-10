@@ -331,8 +331,12 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [reportAuxiliary, setReportAuxiliary] = useState("");
   const [reportAlert, setReportAlert] = useState("");
   const [reportDaySort, setReportDaySort] = useState("");
+  const [reportAdvancedOpen, setReportAdvancedOpen] = useState(false);
   const [casePreview, setCasePreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  useEffect(() => {
+    if (reportAlert || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort) setReportAdvancedOpen(true);
+  }, [reportAlert, reportType, reportAgency, reportLawyer, reportAuxiliary, reportDaySort]);
   const scanInputRef = useRef(null);
   const caseSearchRef = useRef(null);
   const scanReceiptRef = useRef(null);
@@ -1482,6 +1486,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
     setReportLawyer("");
     setReportAuxiliary("");
     setReportDaySort("");
+    setReportAdvancedOpen(false);
   }
 
   function openPrintableReport(autoPrint) {
@@ -1624,7 +1629,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
       && (!reportCase.trim() || caseNumber.toLocaleLowerCase("es-MX").includes(reportCase.trim().toLocaleLowerCase("es-MX")));
   });
   const filteredReportDocuments = sortByElapsedTime(matchingReportDocuments, reportDaySort, (movement) => movement.occurred_at, currentTime);
-  const hasActiveReportFilters = Boolean(reportAlert || reportCase.trim() || reportStart || reportEnd || reportStatus || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort);
+  const hasActiveAdvancedReportFilters = Boolean(reportAlert || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort);
+  const activeAdvancedReportFilterCount = [reportAlert, reportType, reportAgency, reportLawyer, reportAuxiliary, reportDaySort].filter(Boolean).length;
+  const hasActiveReportFilters = Boolean(hasActiveAdvancedReportFilters || reportCase.trim() || reportStart || reportEnd || reportStatus);
   const casePreviewDocuments = casePreview
     ? documents.filter((document) => document.case_files.number === casePreview)
     : [];
@@ -1675,35 +1682,26 @@ export default function HomePage({ initialView = "panel" } = {}) {
           {overdueRejectedDocuments.length > 0 && <button type="button" onClick={() => { setReportAlert("REJECTED_OVERDUE"); setActiveView("reportes"); }}><strong>{overdueRejectedDocuments.length}</strong><span>Rechazados vencidos</span><small>Más de 5 días en rechazo</small></button>}
         </div>
       </section>}
-      summaries={[{ label: "Documentos", value: summaryCounts.documents, icon: "document" }, { label: "Autorizados", value: summaryCounts.authorized, icon: "check" }, { label: "Enviados", value: summaryCounts.sent, icon: "clock" }]}>
+      summaries={activeView === "panel" ? [] : [{ label: "Documentos", value: summaryCounts.documents, icon: "document" }, { label: "Autorizados", value: summaryCounts.authorized, icon: "check" }, { label: "Enviados", value: summaryCounts.sent, icon: "clock" }]}>
       {activeView === "panel" && <section className="dashboard-view">
-        <div className="welcome-card">
-          <div>
-            <p className="eyebrow">TRABAJO DE HOY</p>
-            <h2>Elige qué vas a hacer</h2>
-            <p>Botones grandes para la operación diaria: alta, envío, consulta y reportes.</p>
-          </div>
-          <div className="welcome-actions">
-            <button onClick={() => openView("alta")}><Icon name="plus" />Nuevo expediente</button>
-            <button className="secondary" onClick={() => setActiveView("escanear")}><Icon name="scan" />Escanear documentos</button>
-          </div>
+        <div className="dashboard-actions-heading">
+          <h2>Acciones frecuentes</h2>
+          <p>Atajos para las tareas que más se usan en la oficina.</p>
         </div>
         <section className="quick-actions" aria-label="Acciones principales">
-          {[
-            ...(canOperate ? [["alta", "1", "Alta de expediente", "Agregar expediente y documentos"]] : []),
-            ["consulta", "2", "Consultar documentos", "Buscar por expediente, tipo o dependencia"],
-            ...(canOperate ? [["boletas", "3", "Capturar boletas", "Marcar enviados sin tener el QR"], ["escanear", "4", "Escanear regresos", "Autorizar o rechazar cuando regresen"]] : []),
-            ["reportes", "5", "Ver reportes", "Filtrar, imprimir o exportar"],
-            ["archivados", "6", "Ver archivados", "Consultar y restaurar documentos ocultos"],
-            ...(canManageAll ? [["catalogos", "7", "Catálogos", "Tipos y dependencias sin errores"], ["usuarios", "8", "Usuarios", "Altas y permisos simples"]] : []),
-          ].map(([view, step, title, text]) => (
+          {(canOperate ? [
+            ["alta", "plus", "Alta de expediente", "Crear expediente y agregar documentos"],
+            ["consulta", "search", "Buscar documentos", "Encontrar por número, tipo o dependencia"],
+            ["boletas", "ticket", "Capturar boletas", "Registrar envíos sin el QR"],
+            ["escanear", "scan", "Escanear regresos", "Autorizar o rechazar documentos"],
+          ] : [["consulta", "search", "Buscar documentos", "Encontrar por número, tipo o dependencia"]]).map(([view, icon, title, text]) => (
             <button className="quick-action-card" key={view} onClick={() => openView(view)}>
-              <span>{step}</span>
-              <strong>{title}</strong>
-              <small>{text}</small>
+              <Icon name={icon} />
+              <span className="quick-action-copy"><strong>{title}</strong><small>{text}</small></span>
             </button>
           ))}
         </section>
+        <div className="dashboard-status-heading"><h2>Estado de documentos</h2><p>Selecciona un estado para filtrar la lista.</p></div>
         <section className="dashboard-cards" aria-label="Resumen de documentos">
           {statusCards.map(([status, label]) => (
             <button className={`dashboard-card ${statusFilter === status ? "active" : ""}`} data-status={status} key={status} onClick={() => { setStatusFilter(status); setActiveView("consulta"); }}>
@@ -1887,19 +1885,24 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
         {reportRangeError && <p role="alert" className="notice error">{reportRangeError}</p>}
-        <div className="report-filters">
-          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
+        <div className="report-filters report-primary-filters">
           <label>Expediente<input list="report-case-files" value={reportCase} onChange={(event) => setReportCase(event.target.value)} placeholder="Escribe parte del número" /></label>
           <datalist id="report-case-files">{caseFiles.map((caseFile) => <option key={caseFile.id} value={caseFile.number} />)}</datalist>
           <label>Desde<input type="date" value={reportStart} onChange={(event) => setReportStart(event.target.value)} /></label>
           <label>Hasta<input type="date" value={reportEnd} onChange={(event) => setReportEnd(event.target.value)} /></label>
           <label>Estatus<select value={reportStatus} onChange={(event) => setReportStatus(event.target.value)}><option value="">Todos</option>{statusCards.map(([status, label]) => <option key={status} value={status}>{label}</option>)}</select></label>
+        </div>
+        <details className="report-advanced-filters" open={reportAdvancedOpen} onToggle={(event) => setReportAdvancedOpen(event.currentTarget.open)}>
+          <summary><span>Más filtros{activeAdvancedReportFilterCount > 0 && <span className="report-filter-count">{activeAdvancedReportFilterCount} activos</span>}</span><small>Seguimiento, tipo, dependencia, abogado, auxiliar y orden.</small></summary>
+          <div className="report-filters report-secondary-filters">
+          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
           <label>Tipo de documento<select value={reportType} onChange={(event) => setReportType(event.target.value)}><option value="">Todos</option>{availableDocumentTypes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Dependencia<select value={reportAgency} onChange={(event) => setReportAgency(event.target.value)}><option value="">Todas</option>{reportAgencyNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Abogado<select value={reportLawyer} onChange={(event) => setReportLawyer(event.target.value)}><option value="">Todos</option>{lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}</select></label>
           <label>Auxiliar<select value={reportAuxiliary} onChange={(event) => setReportAuxiliary(event.target.value)}><option value="">Todos</option>{auxiliaries.map((auxiliaryRecord) => <option key={auxiliaryRecord.id} value={auxiliaryRecord.id}>{auxiliaryRecord.name}</option>)}</select></label>
           <label>Ordenar por días<select value={reportDaySort} onChange={(event) => setReportDaySort(event.target.value)}><option value="">Orden original</option><option value="desc">Más días primero</option><option value="asc">Menos días primero</option></select></label>
-        </div>
+          </div>
+        </details>
         {hasActiveReportFilters && <button type="button" className="secondary report-clear-filters" onClick={clearReportFilters}>Limpiar filtros</button>}
         <div className="report-table-wrap" role="region" aria-label="Tabla de reportes. Desplázate horizontalmente para ver todas las columnas." tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
           {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong></td><td>{movement.documents?.case_files?.number}</td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
