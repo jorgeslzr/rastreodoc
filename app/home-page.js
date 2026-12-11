@@ -305,7 +305,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [rejectionReason, setRejectionReason] = useState("");
   const [movementNotes, setMovementNotes] = useState("");
   const [receiptNumber, setReceiptNumber] = useState("");
-  const [manualMovementReady, setManualMovementReady] = useState(false);
+  const [individualSend, setIndividualSend] = useState(false);
+  const [receiptRequired, setReceiptRequired] = useState(false);
   const [editPreview, setEditPreview] = useState(null);
   const [correctedStatus, setCorrectedStatus] = useState("");
   const [correctedDocumentLabel, setCorrectedDocumentLabel] = useState("");
@@ -318,6 +319,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [activeView, setActiveView] = useState(initialView);
   const [receiptCaseSearch, setReceiptCaseSearch] = useState("");
   const [receiptDrafts, setReceiptDrafts] = useState({});
+  const [receiptErrorDocumentId, setReceiptErrorDocumentId] = useState(null);
   const [reportMovements, setReportMovements] = useState([]);
   const [reportStatus, setReportStatus] = useState("");
   const [reportType, setReportType] = useState("");
@@ -329,9 +331,25 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [reportAuxiliary, setReportAuxiliary] = useState("");
   const [reportAlert, setReportAlert] = useState("");
   const [reportDaySort, setReportDaySort] = useState("");
+  const [reportAdvancedOpen, setReportAdvancedOpen] = useState(false);
   const [casePreview, setCasePreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  useEffect(() => {
+    if (reportAlert || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort) setReportAdvancedOpen(true);
+  }, [reportAlert, reportType, reportAgency, reportLawyer, reportAuxiliary, reportDaySort]);
   const scanInputRef = useRef(null);
+  const caseSearchRef = useRef(null);
+  const scanReceiptRef = useRef(null);
+  const scanResultRef = useRef(null);
+  const individualSendHeadingRef = useRef(null);
+  const caseModalRef = useRef(null);
+  const historyModalRef = useRef(null);
+  const qrModalRef = useRef(null);
+  const editModalRef = useRef(null);
+  const dialogReturnFocusRef = useRef(null);
+  const historyParentCaseRef = useRef(null);
+  const historyReturnFocusRef = useRef(null);
+  const activeDialogTypeRef = useRef(null);
   const [message, setMessage] = useState(null);
   const [currentRole, setCurrentRole] = useState(null);
   const [currentUsername, setCurrentUsername] = useState("");
@@ -373,10 +391,91 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const reportRefreshVersion = useRef(0);
   const documentSaveBlocked = busy || processingScan || Boolean(pendingSave) || pendingCreation || pendingCaseCreation || pendingDeletion;
   const reportRangeError = reportDateRangeError(reportStart, reportEnd);
+  const activeDialogType = editPreview ? "edit" : qrPreview ? "qr" : historyPreview ? "history" : casePreview ? "case" : null;
 
   useEffect(() => {
-    if (activeView === "escanear" && !documentSaveBlocked) scanInputRef.current?.focus();
-  }, [activeView, documentSaveBlocked]);
+    if (activeView !== "escanear" || documentSaveBlocked) return;
+    if (individualSend || receiptRequired) {
+      (scanReceiptRef.current ?? individualSendHeadingRef.current)?.focus();
+    } else {
+      scanInputRef.current?.focus();
+    }
+  }, [activeView, documentSaveBlocked, individualSend, receiptRequired]);
+
+  useEffect(() => {
+    if (activeView !== "escanear" || !scannedDocument || scanMode || individualSend) return;
+    window.requestAnimationFrame(() => scanResultRef.current?.focus());
+  }, [activeView, scannedDocument?.id, scanMode, individualSend]);
+
+  useEffect(() => {
+    const dialog = {
+      case: caseModalRef.current,
+      history: historyModalRef.current,
+      qr: qrModalRef.current,
+      edit: editModalRef.current,
+    }[activeDialogType];
+    if (!dialog) {
+      activeDialogTypeRef.current = null;
+      const origin = dialogReturnFocusRef.current;
+      dialogReturnFocusRef.current = null;
+      if (origin?.isConnected) window.requestAnimationFrame(() => origin.focus());
+      return;
+    }
+
+    const previousDialogType = activeDialogTypeRef.current;
+    activeDialogTypeRef.current = activeDialogType;
+    const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusableElements = () => [...dialog.querySelectorAll(focusableSelector)];
+    window.requestAnimationFrame(() => {
+      if (previousDialogType === "history" && activeDialogType === "case") {
+        const documentId = historyReturnFocusRef.current;
+        historyReturnFocusRef.current = null;
+        const trigger = [...dialog.querySelectorAll("[data-history-document-id]")]
+          .find((element) => element.dataset.historyDocumentId === documentId);
+        if (trigger?.isConnected) {
+          trigger.focus();
+          return;
+        }
+      }
+      (focusableElements()[0] ?? dialog).focus();
+    });
+
+    function handleDialogKeydown(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (activeDialogType === "history") {
+          const parentCase = historyParentCaseRef.current;
+          historyParentCaseRef.current = null;
+          setHistoryPreview(null);
+          if (parentCase) setCasePreview(parentCase);
+        } else if (activeDialogType === "qr") setQrPreview(null);
+        else if (activeDialogType === "edit") setEditPreview(null);
+        else setCasePreview(null);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = focusableElements();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleDialogKeydown);
+    return () => document.removeEventListener("keydown", handleDialogKeydown);
+  }, [activeDialogType]);
 
   useEffect(() => {
     if (!pendingCreation && !pendingSave && !pendingCaseCreation && !pendingDeletion) return;
@@ -389,6 +488,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }, [pendingCreation, pendingSave, pendingCaseCreation, pendingDeletion]);
 
   function openView(view) {
+    if (activeView === "escanear" && view !== "escanear") {
+      setScanMode("");
+      setIndividualSend(false);
+      setScannedDocument(null);
+      setScanToken("");
+      setReceiptRequired(false);
+      setReceiptNumber("");
+      setRejectionReason("");
+      setMovementNotes("");
+    }
     setActiveView(view);
   }
 
@@ -574,7 +683,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       return;
     }
 
-    const confirmed = window.confirm(`Cambiar contraseña de ${profile.username}. ¿Confirmas?`);
+    const confirmed = window.confirm(`¿Cambiar la contraseña de ${profile.username}? En su próximo acceso deberá usar la nueva contraseña.`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -602,7 +711,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }
 
   async function deleteSystemUser(profile) {
-    const confirmed = window.confirm(`Eliminar usuario ${profile.username}. Esta acción no elimina movimientos históricos. ¿Confirmas?`);
+    const confirmed = window.confirm(`¿Eliminar el usuario ${profile.username}? Ya no podrá iniciar sesión. Sus movimientos históricos se conservarán.`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -697,8 +806,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   function changeDocumentType(nextType) {
     setDocumentType(nextType);
     const mappedAgency = DOCUMENT_AGENCY_MAP[nextType.toLocaleUpperCase("es-MX")];
-    if (mappedAgency) setAgency(mappedAgency);
-    if (!nextType || nextType === "OTROS") setAgency("");
+    setAgency(mappedAgency ?? "");
     if (!isDeedType(nextType)) {
       setDeedEntries([emptyDeedEntry()]);
     }
@@ -735,7 +843,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }
 
   async function deleteCatalogItem(table, record, collectionSetter, itemLabel) {
-    const confirmed = window.confirm(`¿Eliminar ${itemLabel.toLocaleLowerCase("es-MX")} "${record.name}"?`);
+    const confirmed = window.confirm(`¿Eliminar ${itemLabel.toLocaleLowerCase("es-MX")} "${record.name}" del catálogo?`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -764,7 +872,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       || operationClient.isInFlight() || operationClient.hasPending()) return;
     const selectedCase = caseFiles.find((caseFile) => caseFile.number.toLocaleLowerCase("es-MX") === caseSearch.trim().toLocaleLowerCase("es-MX"));
     if (!selectedCase) {
-      setMessage({ type: "error", text: "Selecciona un expediente existente de la búsqueda." });
+      setMessage({ scope: "caseSearch", type: "error", text: "El número debe coincidir con un expediente existente. Selecciónalo de la lista o verifica que esté guardado." });
+      caseSearchRef.current?.focus();
       return;
     }
     if (!documentType.trim() || !agency.trim() || !lawyerId || !auxiliaryId) return;
@@ -863,6 +972,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   async function showQr(document) {
     if (qrWorkInFlight.current) return;
+    rememberDialogOrigin();
     qrWorkInFlight.current = true;
     setQrTask({ done: 0, total: 1 });
     setQrPreview({ document, dataUrl: null, error: false });
@@ -1031,14 +1141,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
     setReceiptNumber("");
     setRejectionReason("");
     setMovementNotes("");
-    setManualMovementReady(false);
+    setReceiptRequired(false);
+    if (individualSend) setScannedDocument(null);
+    setIndividualSend(false);
     setEditPreview(null);
     await refreshReportAfterSave(`Guardado confirmado. Estatus actual: ${formatStatus(result.document.status)}.`);
   }
 
   async function scanDocument(event) {
     event.preventDefault();
-    if (deletionClient.hasPending()) return;
+    if (individualSend || (scanMode && receiptRequired) || deletionClient.hasPending()) return;
     if (scanInFlight.current || operationClient.isInFlight() || operationClient.hasPending()
       || creationInFlight.current || creationClient.hasPending()) return;
     const token = normalizeScannedToken(scanToken);
@@ -1064,9 +1176,10 @@ export default function HomePage({ initialView = "panel" } = {}) {
         return;
       }
       setScannedDocument(data);
-      setManualMovementReady(false);
+      setReceiptRequired(false);
       setScanToken("");
       if (scanMode) await registerMovement(scanMode, data);
+      else setReceiptNumber("");
     } finally {
       scanInFlight.current = false;
       setProcessingScan(false);
@@ -1081,20 +1194,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   function activateScanMode(status) {
     if (scanInFlight.current || operationClient.isInFlight() || operationClient.hasPending()) return;
-    if (scanMode === status) {
-      setScanMode("");
-      setManualMovementReady(false);
-      scanInputRef.current?.focus();
-      return;
-    }
+    const nextMode = scanMode === status ? "" : status;
 
-    if (["AUTORIZADO", "RECHAZADO"].includes(status)) {
-      const confirmed = window.confirm(`Activar modo ${formatStatus(status)}. Cada QR escaneado se guardará automáticamente con ese estatus. ¿Confirmas?`);
+    if (["AUTORIZADO", "RECHAZADO"].includes(nextMode)) {
+      const confirmed = window.confirm(`Activar modo ${formatStatus(nextMode)}. Cada QR escaneado se guardará automáticamente con ese estatus. ¿Confirmas?`);
       if (!confirmed) return;
     }
 
-    setScanMode(status);
-    setManualMovementReady(false);
+    setScanMode(nextMode);
+    if (scanMode === "ENVIADO" || receiptRequired) setReceiptNumber("");
+    setReceiptRequired(false);
     scanInputRef.current?.focus();
   }
 
@@ -1102,7 +1211,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
     if (!targetDocument || operationClient.isInFlight()) return;
     if (!scanMode && !confirmSensitiveMovement(status, targetDocument)) return;
     if (status === "ENVIADO" && !isIsaiDocument(targetDocument) && !receiptNumber.trim()) {
-      setMessage({ type: "error", text: "Escribe el número de boleta antes de registrar el envío." });
+      setMessage(null);
+      setReceiptRequired(true);
+      scanReceiptRef.current?.focus();
       return;
     }
     const result = await persistDocumentChange(targetDocument, {
@@ -1118,16 +1229,20 @@ export default function HomePage({ initialView = "panel" } = {}) {
       setMovementNotes("");
     }
     if (["ENVIADO", "REENVIADO"].includes(result.recorded_status)) setReceiptNumber("");
-    setManualMovementReady(false);
+    setReceiptRequired(false);
+    if (individualSend) setScannedDocument(null);
+    setIndividualSend(false);
     await refreshReportAfterSave(`Movimiento registrado: ${formatStatus(result.recorded_status)}.`);
   }
 
   async function registerReceiptSend(document) {
     const cleanReceipt = (receiptDrafts[document.id] ?? "").trim();
     if (!isIsaiDocument(document) && !cleanReceipt) {
-      setMessage({ type: "error", text: "Escribe el número de boleta antes de marcar el documento como enviado." });
+      setReceiptErrorDocumentId(document.id);
+      window.requestAnimationFrame(() => window.document.getElementById(`receipt-number-${document.id}`)?.focus());
       return;
     }
+    setReceiptErrorDocumentId(null);
     const result = await persistDocumentChange(document, {
       status: "ENVIADO",
       receiptNumber: cleanReceipt || null,
@@ -1149,30 +1264,55 @@ export default function HomePage({ initialView = "panel" } = {}) {
     await refreshReportAfterSave("Documento listo para enviar. Ya aparece en Boletas; al capturar su número se marcará como REINGRESADO.");
   }
 
-  async function showHistory(document) {
+  async function showHistory(targetDocument) {
+    const activeElement = window.document.activeElement;
+    if (casePreview) {
+      historyParentCaseRef.current = casePreview;
+      historyReturnFocusRef.current = targetDocument.id;
+    } else {
+      historyParentCaseRef.current = null;
+      historyReturnFocusRef.current = null;
+      rememberDialogOrigin(activeElement);
+    }
     setBusy(true);
     const { data, error } = await supabase
       .from("movements")
       .select("id, status, occurred_at, receipt_number, rejection_reason, notes")
-      .eq("document_id", document.id)
+      .eq("document_id", targetDocument.id)
       .order("occurred_at", { ascending: false });
     setBusy(false);
 
     if (error) {
+      historyParentCaseRef.current = null;
+      historyReturnFocusRef.current = null;
       setMessage({ type: "error", text: "No fue posible consultar el historial." });
       return;
     }
 
-    setHistoryPreview({ document, movements: data });
+    if (casePreview) setCasePreview(null);
+    setHistoryPreview({ document: targetDocument, movements: data });
+  }
+
+  function rememberDialogOrigin(activeElement = window.document.activeElement) {
+    if (!(activeElement instanceof HTMLElement) || activeElement.closest(".modal-backdrop") && dialogReturnFocusRef.current?.isConnected) return;
+    dialogReturnFocusRef.current = activeElement;
+  }
+
+  function openCasePreview(caseNumber) {
+    rememberDialogOrigin();
+    setCasePreview(caseNumber);
   }
 
   function prepareSend(document) {
-    if (operationClient.isInFlight() || operationClient.hasPending()) return;
+    if (documentSaveBlocked || scanInFlight.current || operationClient.hasPending()) return;
     setScannedDocument(document);
-    setScanMode("ENVIADO");
+    setScanMode("");
+    setScanToken("");
+    setReceiptRequired(false);
     setReceiptNumber("");
     setMovementNotes("");
-    setManualMovementReady(true);
+    setRejectionReason("");
+    setIndividualSend(true);
     setActiveView("escanear");
     reportRefreshVersion.current += 1;
     setMessage(null);
@@ -1180,6 +1320,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   function prepareCorrection(document) {
     if (operationClient.isInFlight() || operationClient.hasPending()) return;
+    rememberDialogOrigin();
     reportRefreshVersion.current += 1;
     setMessage(null);
     setEditPreview(document);
@@ -1334,17 +1475,34 @@ export default function HomePage({ initialView = "panel" } = {}) {
     URL.revokeObjectURL(url);
   }
 
+  function clearReportFilters() {
+    setReportAlert("");
+    setReportCase("");
+    setReportStart("");
+    setReportEnd("");
+    setReportStatus("");
+    setReportType("");
+    setReportAgency("");
+    setReportLawyer("");
+    setReportAuxiliary("");
+    setReportDaySort("");
+    setReportAdvancedOpen(false);
+  }
+
   function openPrintableReport(autoPrint) {
     if (reportRangeError) {
       setMessage({ type: "error", text: reportRangeError });
       return;
     }
     const popup = window.open("", "_blank", "width=1100,height=750");
-    if (!popup) return;
+    if (!popup) {
+      setMessage({ type: "error", text: "El navegador bloqueó la ventana del reporte. Permite las ventanas emergentes para este sitio y vuelve a intentarlo." });
+      return;
+    }
     const rows = filteredReportDocuments.map((movement) => `<tr><td>${escapeHtml(movement.date_label)}</td><td>${elapsedDays(movement.occurred_at, currentTime)}</td><td>${escapeHtml(movement.documents?.case_files?.number)}</td><td>${escapeHtml(movement.documents?.auxiliaries?.name || "—")}</td><td>${escapeHtml(movement.documents ? formatDocumentName(movement.documents) : "")}</td><td>${escapeHtml(deedColumn(movement.documents, "folio_forma") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "municipality") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "cadastral_file_number") || "—")}</td><td>${escapeHtml(movement.documents?.lawyers?.name || "—")}</td><td>${escapeHtml(movement.documents?.agencies?.name)}</td><td>${escapeHtml(formatStatus(movement.documents?.status))}</td><td>${escapeHtml(movement.receipt_number || "—")}</td><td class="signature-line"></td><td class="signature-line"></td></tr>`).join("");
     const alertLabel = reportAlert === "SENT_OVERDUE" ? "Enviados vencidos" : reportAlert === "REJECTED_OVERDUE" ? "Rechazados vencidos" : "";
     const filters = [alertLabel && `Seguimiento: ${alertLabel}`, reportCase && `Expediente: ${reportCase}`, reportStart && `Desde: ${reportStart}`, reportEnd && `Hasta: ${reportEnd}`, reportStatus && `Estatus: ${formatStatus(reportStatus)}`, reportType && `Tipo: ${reportType}`, reportAgency && `Dependencia: ${reportAgency}`, reportLawyer && `Abogado: ${lawyers.find(({ id }) => id === reportLawyer)?.name}`, reportAuxiliary && `Auxiliar: ${auxiliaries.find(({ id }) => id === reportAuxiliary)?.name}`].filter(Boolean).join(" · ") || "Todos los movimientos";
-    popup.document.write(`<!doctype html><html lang="es"><head><title>Reporte RASTREADOC</title><style>@page{size:landscape;margin:8mm}body{font-family:Arial;margin:32px;color:#17232d}header{border-bottom:3px solid #18324a;margin-bottom:24px;padding-bottom:14px}h1{margin:0;color:#18324a}p{color:#667580}.toolbar{margin-bottom:20px}.toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#246b8e;color:white;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:7px 5px;border-bottom:1px solid #dce3e8;text-align:left}th{background:#f4f6f7}.signature-line{min-width:75px;border-bottom:1px solid #17232d}@media print{.toolbar{display:none}body{margin:8mm}}</style></head><body><div class="toolbar"><button onclick="window.print()">Guardar como PDF / Imprimir</button></div><header><h1>RASTREADOC</h1><p>Reporte de documentos actuales — ${escapeHtml(filters)}</p><p>Fechas y horas de la Ciudad de México.</p><strong>${filteredReportDocuments.length} documentos</strong></header><table><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th><th>Quién recibe</th><th>Firma</th></tr></thead><tbody>${rows || '<tr><td colspan="14">No hay documentos para mostrar.</td></tr>'}</tbody></table>${autoPrint ? '<script>window.onload=()=>window.print()</script>' : ""}</body></html>`);
+    popup.document.write(`<!doctype html><html lang="es"><head><title>Reporte RASTREADOC</title><style>@page{size:landscape;margin:8mm}body{font-family:Arial;margin:32px;color:#17232d}header{border-bottom:3px solid #18324a;margin-bottom:24px;padding-bottom:14px}h1{margin:0;color:#18324a}p{color:#667580}.toolbar{margin-bottom:20px}.toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#246b8e;color:white;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:7px 5px;border-bottom:1px solid #dce3e8;text-align:left}th{background:#f4f6f7}.signature-line{min-width:75px;border-bottom:1px solid #17232d}@media print{.toolbar{display:none}body{margin:8mm}}</style></head><body><div class="toolbar"><button onclick="window.print()">Guardar como PDF / Imprimir</button></div><header><h1>RASTREADOC</h1><p>Reporte de documentos actuales — ${escapeHtml(filters)}</p><p>Fechas y horas de la Ciudad de México.</p><strong>${filteredReportDocuments.length.toLocaleString("es-MX")} documentos</strong></header><table><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th><th>Quién recibe</th><th>Firma</th></tr></thead><tbody>${rows || '<tr><td colspan="14">No hay documentos para mostrar.</td></tr>'}</tbody></table>${autoPrint ? '<script>window.onload=()=>window.print()</script>' : ""}</body></html>`);
     popup.document.close();
   }
 
@@ -1363,15 +1521,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
     receipt_number: reportIndexes.latest.get(document.id)?.receipt_number ?? null,
     documents: document,
   })) : [], [documents, reportIndexes, documentDates]);
-  const summaryCounts = useMemo(() => {
-    const counts = { documents: documents.length, authorized: 0, sent: 0 };
-    for (const document of documents) {
-      if (document.status === "AUTORIZADO") counts.authorized++;
-      if (document.status === "ENVIADO") counts.sent++;
-    }
-    return counts;
-  }, [documents]);
-
   if (!isSupabaseConfigured) {
     return <><BrandHeader /><main className="center-shell"><section className="panel"><h1>Falta configurar Supabase</h1><p>Agrega en Vercel las variables NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY para este ambiente y vuelve a desplegar.</p></section></main></>;
   }
@@ -1385,7 +1534,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <><BrandHeader />
       <main className="login-shell">
         <section className="login-copy">
-          <p className="eyebrow">SISTEMA NOTARIAL</p>
           <h1>Todo documento,<br />siempre localizado.</h1>
           <p className="intro">Controla expedientes, documentos y movimientos desde un solo lugar.</p>
         </section>
@@ -1408,7 +1556,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
     const denied = dataIsCurrent && dataLoad.status === "denied";
     const failed = dataIsCurrent && ["error", "denied"].includes(dataLoad.status);
     return <><BrandHeader /><main className="center-shell"><section className="panel data-load-panel" aria-busy={!failed}>
-      <p className="eyebrow">RASTREADOC</p>
       <h1>{denied ? "Acceso pendiente de autorización" : failed ? "No se pudo cargar la información" : "Cargando información…"}</h1>
       <p role={failed ? "alert" : "status"}>{failed ? dataLoad.error : "Estamos cargando tus expedientes y documentos. Espera un momento."}</p>
       {failed && <button onClick={() => setDataLoadAttempt((attempt) => attempt + 1)}>{denied ? "Revisar acceso" : "Reintentar carga"}</button>}
@@ -1426,6 +1573,20 @@ export default function HomePage({ initialView = "panel" } = {}) {
     return matchesText && (!statusFilter || document.status === statusFilter);
   });
   const filteredDocuments = sortByElapsedTime(matchingDocuments, searchDaySort, (document) => document.last_movement_at, currentTime);
+  const activeDocumentsByCase = new Map();
+  for (const document of documents) {
+    const caseNumber = document.case_files?.number;
+    if (caseNumber) activeDocumentsByCase.set(caseNumber, (activeDocumentsByCase.get(caseNumber) ?? 0) + 1);
+  }
+  const visibleCaseNumbers = new Set(filteredDocuments.map((document) => document.case_files?.number).filter(Boolean));
+  const caseSearchResults = normalizedSearch
+    ? caseFiles.filter((caseFile) => caseFile.number.toLocaleLowerCase("es-MX").includes(normalizedSearch))
+      .map((caseFile) => {
+        const activeDocumentCount = activeDocumentsByCase.get(caseFile.number) ?? 0;
+        return visibleCaseNumbers.has(caseFile.number) ? null : { ...caseFile, activeDocumentCount };
+      })
+      .filter(Boolean)
+    : [];
   const statusCards = [
     ["EN_OFICINA", "Listos para enviar"], ["ENVIADO", "Enviados"],
     ["RECHAZADO", "Rechazados"], ["AUTORIZADO", "Autorizados"],
@@ -1457,6 +1618,9 @@ export default function HomePage({ initialView = "panel" } = {}) {
       && (!reportCase.trim() || caseNumber.toLocaleLowerCase("es-MX").includes(reportCase.trim().toLocaleLowerCase("es-MX")));
   });
   const filteredReportDocuments = sortByElapsedTime(matchingReportDocuments, reportDaySort, (movement) => movement.occurred_at, currentTime);
+  const hasActiveAdvancedReportFilters = Boolean(reportAlert || reportType || reportAgency || reportLawyer || reportAuxiliary || reportDaySort);
+  const activeAdvancedReportFilterCount = [reportAlert, reportType, reportAgency, reportLawyer, reportAuxiliary, reportDaySort].filter(Boolean).length;
+  const hasActiveReportFilters = Boolean(hasActiveAdvancedReportFilters || reportCase.trim() || reportStart || reportEnd || reportStatus);
   const casePreviewDocuments = casePreview
     ? documents.filter((document) => document.case_files.number === casePreview)
     : [];
@@ -1469,62 +1633,64 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const storagePercentage = storageUsage === null ? 0 : Math.min(100, (storageUsage / DATABASE_STORAGE_LIMIT_BYTES) * 100);
   const storageStatus = storageLevel(storagePercentage);
   const viewTitles = {
-    panel: ["RESUMEN", "Panel principal"],
-    alta: ["CAPTURA", "Nuevo expediente"],
-    escanear: ["OPERACIÓN RÁPIDA", "Escanear documentos"],
-    boletas: ["ENVÍO", "Capturar boletas"],
-    consulta: ["CONSULTA", "Buscar documentos"],
-    reportes: ["ANÁLISIS", "Reportes"],
-    catalogos: ["CONFIGURACIÓN", "Catálogos"],
-    usuarios: ["SEGURIDAD", "Usuarios"],
-    archivados: ["CONTROL", "Documentos archivados"],
+    panel: "¿Qué necesitas hacer hoy?",
+    alta: "Nuevo expediente",
+    escanear: "Escanear documentos",
+    boletas: "Capturar boletas",
+    consulta: "Buscar documentos",
+    reportes: "Reportes",
+    catalogos: "Catálogos",
+    usuarios: "Usuarios",
+    archivados: "Documentos archivados",
   };
   const caseFeedback = <>
-    {message?.scope === "caseCreation" && <div role="status" aria-live="polite" className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
+    {message?.scope === "caseCreation" && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
     {pendingCaseCreation && <div className={activeView === "alta" ? "case-creation-verify" : "page-notice"}><ActionButton type="button" icon="check" className="secondary" onClick={verifyCaseCreation} disabled={busy}>{busy ? "Procesando expediente…" : "Verificar expediente"}</ActionButton></div>}
   </>;
+  const showReceiptError = receiptRequired && !receiptNumber.trim();
+  const qrEntryBlocked = documentSaveBlocked || Boolean(scanMode && receiptRequired);
+  const scanReceiptField = <div>
+    <label>{individualSend ? "Número de boleta" : scanMode ? "Número de boleta (excepto ISAI)" : "Número de boleta (solo para enviar)"}
+      <input ref={scanReceiptRef} value={receiptNumber} disabled={documentSaveBlocked}
+        onChange={(event) => setReceiptNumber(event.target.value)} maxLength="100"
+        aria-invalid={showReceiptError || undefined}
+        aria-describedby={showReceiptError ? "scan-receipt-error" : undefined} />
+    </label>
+    {showReceiptError && <p id="scan-receipt-error" className="notice error" role="alert">Escribe el número de boleta antes de registrar el envío.</p>}
+  </div>;
 
   return (
-    <WorkspaceShell activeView={activeView} eyebrow={viewTitles[activeView][0]} title={viewTitles[activeView][1]}
+    <WorkspaceShell activeView={activeView} title={viewTitles[activeView]}
       navigation={[["panel", "Panel"], ...(canOperate ? [["alta", "Alta"], ["boletas", "Boletas"], ["escanear", "Escanear"]] : []), ["consulta", "Buscar"], ["reportes", "Reportes"], ["archivados", "Archivados"], ...(canManageAll ? [["catalogos", "Catálogos"], ["usuarios", "Usuarios"]] : [])]}
       onNavigate={openView} username={currentUsername} roleLabel={ROLE_LABELS[currentRole]} onSignOut={() => supabase.auth.signOut()}
       search={search} onSearch={setSearch} overdueCount={overdueSentDocuments.length + overdueRejectedDocuments.length}
       priorityNotice={activeView === "panel" && (overdueSentDocuments.length > 0 || overdueRejectedDocuments.length > 0) && <section className="overdue-alert overdue-alert-priority" role="alert" aria-label="Documentos que requieren atención">
-        <div className="overdue-alert-copy"><Icon name="bell" className="overdue-alert-icon" /><div><p className="eyebrow">ATENCIÓN</p><h3>Documentos con seguimiento vencido</h3><p>Abre los reportes para darles seguimiento.</p></div></div>
+        <div className="overdue-alert-copy"><Icon name="bell" className="overdue-alert-icon" /><div><h3>Documentos con seguimiento vencido</h3><p>Abre los reportes para darles seguimiento.</p></div></div>
         <div className="overdue-alert-actions">
           {overdueSentDocuments.length > 0 && <button type="button" onClick={() => { setReportAlert("SENT_OVERDUE"); setActiveView("reportes"); }}><strong>{overdueSentDocuments.length}</strong><span>Enviados vencidos</span><small>Registro: más de 30 días · Tesorería: más de 15 días</small></button>}
           {overdueRejectedDocuments.length > 0 && <button type="button" onClick={() => { setReportAlert("REJECTED_OVERDUE"); setActiveView("reportes"); }}><strong>{overdueRejectedDocuments.length}</strong><span>Rechazados vencidos</span><small>Más de 5 días en rechazo</small></button>}
         </div>
       </section>}
-      summaries={[{ label: "Documentos", value: summaryCounts.documents, icon: "document" }, { label: "Autorizados", value: summaryCounts.authorized, icon: "check" }, { label: "Enviados", value: summaryCounts.sent, icon: "clock" }]}>
+>
       {activeView === "panel" && <section className="dashboard-view">
-        <div className="welcome-card">
-          <div>
-            <p className="eyebrow">TRABAJO DE HOY</p>
-            <h2>Elige qué vas a hacer</h2>
-            <p>Botones grandes para la operación diaria: alta, envío, consulta y reportes.</p>
-          </div>
-          <div className="welcome-actions">
-            <button onClick={() => openView("alta")}><Icon name="plus" />Nuevo expediente</button>
-            <button className="secondary" onClick={() => setActiveView("escanear")}><Icon name="scan" />Escanear documentos</button>
-          </div>
+        <div className="dashboard-actions-heading">
+          <h2>Elige una tarea para empezar</h2>
+          <p>Te llevamos directo a lo que necesitas hacer.</p>
         </div>
         <section className="quick-actions" aria-label="Acciones principales">
-          {[
-            ...(canOperate ? [["alta", "1", "Alta de expediente", "Agregar expediente y documentos"]] : []),
-            ["consulta", "2", "Consultar documentos", "Buscar por expediente, tipo o dependencia"],
-            ...(canOperate ? [["boletas", "3", "Capturar boletas", "Marcar enviados sin tener el QR"], ["escanear", "4", "Escanear regresos", "Autorizar o rechazar cuando regresen"]] : []),
-            ["reportes", "5", "Ver reportes", "Filtrar, imprimir o exportar"],
-            ["archivados", "6", "Ver archivados", "Consultar y restaurar documentos ocultos"],
-            ...(canManageAll ? [["catalogos", "7", "Catálogos", "Tipos y dependencias sin errores"], ["usuarios", "8", "Usuarios", "Altas y permisos simples"]] : []),
-          ].map(([view, step, title, text]) => (
+          {(canOperate ? [
+            ["alta", "plus", "Nuevo expediente", "Registra uno y agrega sus documentos"],
+            ["consulta", "search", "Buscar documentos", "Busca por número, tipo o dependencia"],
+            ["boletas", "ticket", "Registrar boleta", "Añade la boleta de un documento enviado"],
+            ["escanear", "scan", "Revisar documentos", "Escanea el QR para autorizar o rechazar uno"],
+          ] : [["consulta", "search", "Buscar documentos", "Busca por número, tipo o dependencia"]]).map(([view, icon, title, text]) => (
             <button className="quick-action-card" key={view} onClick={() => openView(view)}>
-              <span>{step}</span>
-              <strong>{title}</strong>
-              <small>{text}</small>
+              <Icon name={icon} />
+              <span className="quick-action-copy"><strong>{title}</strong><small>{text}</small></span>
             </button>
           ))}
         </section>
+        <div className="dashboard-status-heading"><h2>Tus documentos por estado</h2><p>Elige una categoría para abrir la lista.</p></div>
         <section className="dashboard-cards" aria-label="Resumen de documentos">
           {statusCards.map(([status, label]) => (
             <button className={`dashboard-card ${statusFilter === status ? "active" : ""}`} data-status={status} key={status} onClick={() => { setStatusFilter(status); setActiveView("consulta"); }}>
@@ -1533,7 +1699,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           ))}
         </section>
         {currentRole === "admin" && <section className={`storage-card ${storageStatus.className}`} aria-label="Almacenamiento de la base de datos">
-          <div className="storage-details"><p className="eyebrow">ALMACENAMIENTO</p><h3>Espacio utilizado por RASTREADOC</h3><strong>{storageError ? "No disponible" : storageUsage === null ? "Consultando…" : `${formatStorageSize(storageUsage)} de ${formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}`}</strong>{!storageError && storageUsage !== null && <><div className="storage-meter" role="progressbar" aria-label="Porcentaje de almacenamiento utilizado" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(storagePercentage)}><span style={{ width: `${storagePercentage}%` }} /></div><p className="storage-reading"><b>{storagePercentage.toFixed(1)}% utilizado</b> · Quedan aproximadamente {formatStorageSize(Math.max(0, DATABASE_STORAGE_LIMIT_BYTES - storageUsage))}</p><p className="storage-alert">{storageStatus.message}</p></>}<p>Incluye expedientes, documentos, movimientos, usuarios y catálogos. Límite configurado: {formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}.</p></div>
+          <div className="storage-details"><h3>Espacio utilizado por RASTREADOC</h3><strong>{storageError ? "No disponible" : storageUsage === null ? "Consultando…" : `${formatStorageSize(storageUsage)} de ${formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}`}</strong>{!storageError && storageUsage !== null && <><div className="storage-meter" role="progressbar" aria-label="Porcentaje de almacenamiento utilizado" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(storagePercentage)}><span style={{ width: `${storagePercentage}%` }} /></div><p className="storage-reading"><b>{storagePercentage.toFixed(1)}% utilizado</b> · Quedan aproximadamente {formatStorageSize(Math.max(0, DATABASE_STORAGE_LIMIT_BYTES - storageUsage))}</p><p className="storage-alert">{storageStatus.message}</p></>}<p>Incluye expedientes, documentos, movimientos, usuarios y catálogos. Límite configurado: {formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}.</p></div>
           <button className="secondary" onClick={refreshStorageUsage}>Actualizar</button>
         </section>}
       </section>}
@@ -1548,7 +1714,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <div className="case-creation-column">
       <form className="panel case-panel" onSubmit={createCaseFile}>
         <div>
-          <h2>Nuevo expediente</h2>
+          <h2>Registrar expediente</h2>
           <p>Escribe el número exactamente como aparece en tu otro programa.</p>
         </div>
         <label>Número de expediente<input value={number} onChange={(event) => setNumber(event.target.value)} placeholder="Ejemplo: 2548/2026" autoFocus required disabled={documentSaveBlocked} /></label>
@@ -1560,7 +1726,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <form className="panel case-panel" onSubmit={createDocument}>
         <div><h2>Agregar documento</h2><p>Elige el expediente y captura los datos. Puedes agregar varias veces el mismo tipo de documento.</p></div>
         <fieldset className="document-fields" disabled={documentSaveBlocked}>
-        <label>Buscar expediente<input list="case-files" value={caseSearch} onChange={(event) => setCaseSearch(event.target.value)} placeholder="Escribe parte del número" required /></label>
+        <label>Expediente existente<input ref={caseSearchRef} list="case-files" value={caseSearch} onChange={(event) => { setCaseSearch(event.target.value); if (message?.scope === "caseSearch") setMessage(null); }} placeholder="Escribe o selecciona el número completo" aria-invalid={message?.scope === "caseSearch" || undefined} aria-describedby={message?.scope === "caseSearch" ? "case-search-error" : undefined} required /></label>
+        {message?.scope === "caseSearch" && <p id="case-search-error" className="notice error" role="alert">{message.text}</p>}
         <datalist id="case-files">{caseFiles.map((caseFile) => <option key={caseFile.id} value={caseFile.number} />)}</datalist>
         <label>Tipo de documento<select value={documentType} onChange={(event) => changeDocumentType(event.target.value)} required><option value="">Seleccionar tipo</option>{availableDocumentTypes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
         <label>Abogado<select value={lawyerId} onChange={(event) => setLawyerId(event.target.value)} required><option value="">Seleccionar abogado</option>{lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}</select></label>
@@ -1591,7 +1758,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <button onClick={() => showQr(lastCreatedDocument)} disabled={Boolean(qrTask)}><Icon name="qr" />Ver e imprimir QR</button>
       </section>}
       </>}
-      {message && message.scope !== "caseCreation" && !(message.scope === "documentDeletion" && deletePreview) && <div role="status" aria-live="polite" className={`notice page-notice ${message.type}`}>{message.text}</div>}
+      {message && !["caseCreation", "caseSearch"].includes(message.scope) && !(message.scope === "documentDeletion" && deletePreview) && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice page-notice ${message.type}`}>{message.text}</div>}
       {pendingSave && <div className="page-notice"><button className="secondary" onClick={verifyPendingSave} disabled={busy}>{busy ? "Verificando…" : "Verificar guardado"}</button></div>}
       {pendingCreation && <div className="page-notice"><button className="secondary" onClick={verifyDocumentCreation} disabled={busy}>{busy ? "Verificando…" : "Verificar alta"}</button></div>}
       {activeView !== "alta" && caseFeedback}
@@ -1599,7 +1766,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
       {activeView === "boletas" && <section className="receipt-section standalone">
         <div className="receipt-heading">
-          <div><p className="eyebrow">BOLETAS</p><h2>Capturar boletas de documentos enviados</h2><p>Usa esta pantalla cuando los documentos ya se quedaron en la dependencia y solo recibiste la boleta.</p></div>
+          <div><h2>Capturar boletas de documentos enviados</h2><p>Usa esta pantalla cuando los documentos ya se quedaron en la dependencia y solo recibiste la boleta.</p></div>
           <strong>{receiptDocuments.length} listos</strong>
         </div>
         <label>Buscar expediente<input list="receipt-case-files" value={receiptCaseSearch} onChange={(event) => setReceiptCaseSearch(event.target.value)} placeholder="Escribe parte del número de expediente" /></label>
@@ -1608,30 +1775,41 @@ export default function HomePage({ initialView = "panel" } = {}) {
           {receiptDocuments.map((document) => (
             <article className="receipt-row" key={document.id}>
               <div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name}</span></div>
-              {isIsaiDocument(document) ? <span>ISAI no requiere número de boleta.</span> : <label>Número de boleta<input value={receiptDrafts[document.id] ?? ""} disabled={documentSaveBlocked} onChange={(event) => setReceiptDrafts((current) => ({ ...current, [document.id]: event.target.value }))} placeholder="Ejemplo: B-12345" maxLength="100" /></label>}
+              {isIsaiDocument(document) ? <span>ISAI no requiere número de boleta.</span> : <label>Número de boleta<input id={`receipt-number-${document.id}`} value={receiptDrafts[document.id] ?? ""} disabled={documentSaveBlocked} onChange={(event) => {
+                const value = event.target.value;
+                setReceiptDrafts((current) => ({ ...current, [document.id]: value }));
+                if (receiptErrorDocumentId === document.id && value.trim()) setReceiptErrorDocumentId(null);
+              }} placeholder="Ejemplo: B-12345" maxLength="100" aria-invalid={receiptErrorDocumentId === document.id || undefined} aria-describedby={receiptErrorDocumentId === document.id ? `receipt-error-${document.id}` : undefined} />{receiptErrorDocumentId === document.id && <span id={`receipt-error-${document.id}`} className="notice error receipt-field-error" role="alert">Escribe el número de boleta antes de marcar el documento como enviado.</span>}</label>}
               <button onClick={() => registerReceiptSend(document)} disabled={documentSaveBlocked}>{isIsaiDocument(document) ? "Marcar ENVIADO sin boleta" : "Marcar ENVIADO"}</button>
             </article>
           ))}
         </div>}
       </section>}
       {activeView === "escanear" && <section className="scanner-section standalone">
-        <div className="scanner-heading"><div><p className="eyebrow">OPERACIÓN RÁPIDA</p><h2>Escanear varios documentos</h2></div><span>Selecciona una operación una sola vez y escanea todos los documentos</span></div>
-        <div className="scan-modes" aria-label="Operación automática al escanear">
-          {[["ENVIADO", "ENVIADO"], ["AUTORIZADO", "AUTORIZADO"], ["RECHAZADO", "RECHAZADO"]].map(([status, label]) => (
-            <button className={scanMode === status ? "active" : ""} key={status} onClick={() => activateScanMode(status)} disabled={documentSaveBlocked}>{label}</button>
-          ))}
+        <div className="scanner-heading">
+          {individualSend ? <h2 ref={individualSendHeadingRef} tabIndex={-1}>Registrar envío de un documento</h2> : <h2>Escanea o captura un código QR</h2>}
         </div>
-        <p className="scan-mode-help">{scanMode ? `Modo activo: ${formatStatus(scanMode)}. Cada lectura se guardará automáticamente.` : "Sin modo automático: escanea un documento y después elige la acción."}</p>
-        <p className="scan-mode-help">Si eliges ENVIADO y el documento ya tuvo un envío anterior, RASTREADOC lo registrará automáticamente como REINGRESADO.</p>
-        {scanMode === "ENVIADO" && <div className="quick-rejection"><label>Número de boleta (excepto ISAI)<input value={receiptNumber} disabled={documentSaveBlocked} onChange={(event) => setReceiptNumber(event.target.value)} placeholder="Captura la boleta de este documento" maxLength="100" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
-        {scanMode === "RECHAZADO" && <div className="quick-rejection"><label>Motivo para estos rechazos (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
-        <form className="scan-form" onSubmit={scanDocument}>
-          <input ref={scanInputRef} value={scanToken} onChange={(event) => setScanToken(event.target.value)} placeholder="Escanea el QR aquí" aria-label="Código QR" disabled={documentSaveBlocked} />
-          <ActionButton type="submit" icon="scan" disabled={documentSaveBlocked}>{busy || processingScan ? "Procesando…" : scanMode ? "Registrar lectura" : "Buscar documento"}</ActionButton>
-        </form>
-        <p className="scan-mode-help">Espera la confirmación en pantalla antes de escanear el siguiente documento.</p>
+        {!individualSend && <>
+          <form className="scan-form" onSubmit={scanDocument}>
+            <input ref={scanInputRef} value={scanToken} onChange={(event) => setScanToken(event.target.value)} placeholder="Escanea el QR aquí" aria-label="Código QR" disabled={qrEntryBlocked} />
+            <ActionButton type="submit" icon="scan" disabled={qrEntryBlocked}>{busy || processingScan ? "Procesando…" : scanMode ? "Registrar lectura" : "Buscar documento"}</ActionButton>
+          </form>
+          <p className="scan-mode-help" aria-live="polite">{scanMode ? `Modo activo: ${formatStatus(scanMode)}. Cada lectura se guardará automáticamente.` : "Sin modo automático: escanea un documento y después elige la acción."}</p>
+          <div className="scan-modes" role="group" aria-label="Operación automática al escanear">
+            {["ENVIADO", "AUTORIZADO", "RECHAZADO"].map((status) => (
+              <button className={scanMode === status ? "active" : ""} key={status} aria-pressed={scanMode === status} onClick={() => activateScanMode(status)} disabled={documentSaveBlocked}>{status}</button>
+            ))}
+          </div>
+          {scanMode && <button type="button" className="secondary quick-register" onClick={() => activateScanMode("")} disabled={documentSaveBlocked}>Desactivar modo automático</button>}
+          {scanMode === "ENVIADO" && <>
+            <p className="scan-mode-help">Si el documento ya tuvo un envío anterior, se registrará como REINGRESADO.</p>
+            <div className="quick-rejection">{scanReceiptField}<label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>
+          </>}
+          {scanMode === "RECHAZADO" && <div className="quick-rejection"><label>Motivo para estos rechazos (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label><label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label></div>}
+          {scanMode && <p className="scan-mode-help">Espera la confirmación en pantalla antes de escanear el siguiente documento.</p>}
+        </>}
         {scannedDocument && (
-          <div className="scan-result">
+          <div ref={scanResultRef} className="scan-result" role="region" aria-label={`Documento encontrado en expediente ${scannedDocument.case_files.number}`} tabIndex={-1}>
             <div className="document-summary">
               <div><span>Expediente</span><strong>{scannedDocument.case_files.number}</strong></div>
               <div><span>Documento</span><strong>{formatDocumentName(scannedDocument)}</strong></div>
@@ -1641,22 +1819,25 @@ export default function HomePage({ initialView = "panel" } = {}) {
               {isOutsideOffice(scannedDocument.status) && <div><span>Tiempo fuera</span><strong>{formatTimeOutside(scannedDocument.last_movement_at, currentTime)}</strong></div>}
             </div>
             {!scanMode && <div className="movement-fields">
-              {!isIsaiDocument(scannedDocument) && <label>Número de boleta (solo para enviar)<input value={receiptNumber} disabled={documentSaveBlocked} onChange={(event) => setReceiptNumber(event.target.value)} maxLength="100" /></label>}
-              <label>Motivo del rechazo (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label>
+              {!isIsaiDocument(scannedDocument) && scanReceiptField}
+              {!individualSend && <label>Motivo del rechazo (opcional)<input value={rejectionReason} disabled={documentSaveBlocked} onChange={(event) => setRejectionReason(event.target.value)} maxLength="250" /></label>}
               <label>Observaciones (opcional)<input value={movementNotes} disabled={documentSaveBlocked} onChange={(event) => setMovementNotes(event.target.value)} /></label>
             </div>}
-            {!scanMode && <div className="movement-actions">
+            {individualSend ? <div className="movement-actions">
+              <button onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}><Icon name="send" />Registrar envío</button>
+              <button className="secondary" onClick={() => openView("consulta")} disabled={documentSaveBlocked}>Cancelar envío</button>
+            </div> : !scanMode && <div className="movement-actions">
               <button onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}><Icon name="send" />Enviar</button>
               <button onClick={() => registerMovement("EN_OFICINA")} disabled={documentSaveBlocked}><Icon name="history" />Recibir en oficina</button>
               <button onClick={() => registerMovement("AUTORIZADO")} disabled={documentSaveBlocked}><Icon name="check" />Autorizar</button>
               <button className="danger-button" onClick={() => registerMovement("RECHAZADO")} disabled={documentSaveBlocked}><Icon name="close" />Rechazar</button>
             </div>}
-            {scanMode && manualMovementReady && <button className="quick-register" onClick={() => registerMovement(scanMode)} disabled={documentSaveBlocked}>Registrar {formatStatus(scanMode)}</button>}
+            {scanMode === "ENVIADO" && receiptRequired && <button className="quick-register" onClick={() => registerMovement("ENVIADO")} disabled={documentSaveBlocked}>Registrar envío</button>}
           </div>
         )}
       </section>}
       {activeView === "consulta" && <section className="documents-section standalone">
-        <div className="documents-heading"><div><p className="eyebrow">CONSULTA</p><h2>Todos los documentos</h2></div><button className="secondary" onClick={printSelectedQrLabels} disabled={Boolean(qrTask)}><Icon name="print" />Imprimir QR seleccionados ({selectedQrIds.length})</button></div>
+        <div className="documents-heading"><div><h2>Todos los documentos</h2></div><button className="secondary" onClick={printSelectedQrLabels} disabled={Boolean(qrTask) || selectedQrIds.length === 0} title={selectedQrIds.length === 0 ? "Selecciona al menos un documento para imprimir sus QR" : undefined}><Icon name="print" />Imprimir QR seleccionados ({selectedQrIds.length})</button></div>
         <div className="document-filters">
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filtrar por estatus">
             <option value="">Todos los estatus</option>
@@ -1668,43 +1849,58 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <option value="asc">Menos días primero</option>
           </select>
         </div>
-        {filteredDocuments.length === 0 ? <p className="empty-state">No hay documentos que coincidan con la búsqueda.</p> : (
+        {caseSearchResults.length > 0 && <div className="documents-list case-search-results" aria-label="Expedientes encontrados">
+          {caseSearchResults.map((caseFile) => (
+            <article className="document-row case-search-row" key={caseFile.id}>
+              <div className="document-row-main"><div><strong>Expediente {caseFile.number}</strong><span>{caseFile.activeDocumentCount === 0 ? "Sin documentos activos" : caseFile.activeDocumentCount === 1 ? "1 documento activo; no coincide con los filtros actuales." : `${caseFile.activeDocumentCount} documentos activos; ninguno coincide con los filtros actuales.`}</span></div></div>
+              <div className="row-actions"><button type="button" onClick={() => openCasePreview(caseFile.number)}><Icon name="document" />Ver expediente</button></div>
+            </article>
+          ))}
+        </div>}
+        {filteredDocuments.length === 0 && caseSearchResults.length === 0 && <p className="empty-state">{normalizedSearch ? "No se encontró ningún expediente ni documento con esa búsqueda." : statusFilter ? "No hay documentos con el estatus seleccionado." : "No hay documentos registrados."}</p>}
+        {filteredDocuments.length > 0 && (
           <div className="documents-list">
             {filteredDocuments.map((document) => (
               <article className="document-row" data-status={document.status} key={document.id}>
                 <div className="document-row-main">{document.status === "EN_OFICINA" && <label className="qr-select"><input type="checkbox" checked={selectedQrIds.includes(document.id)} onChange={() => toggleQrSelection(document.id)} /> QR</label>}<div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name} — {formatStatus(document.status)}</span>{["EN_OFICINA", "RECHAZADO", "ENVIADO", "REENVIADO"].includes(document.status) && <span className="time-outside">{statusTimeLabel(document.status)}: {formatTimeOutside(document.last_movement_at, currentTime)}</span>}</div></div>
-                <div className="row-actions"><button onClick={() => setCasePreview(document.case_files.number)}><Icon name="document" />Ver expediente</button>{canOperate && document.status === "RECHAZADO" && <button onClick={() => markRejectedDocumentReady(document)} disabled={documentSaveBlocked}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => prepareSend(document)}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => prepareCorrection(document)}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => showQr(document)}><Icon name="qr" />Ver QR</button>{canManageAll && <button className="archive-button" onClick={() => archiveDocument(document)}><Icon name="archive" />Archivar</button>}</div>
+                <div className="row-actions"><button onClick={() => openCasePreview(document.case_files.number)}><Icon name="document" />Ver expediente</button>{canOperate && document.status === "RECHAZADO" && <button onClick={() => markRejectedDocumentReady(document)} disabled={documentSaveBlocked}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => prepareSend(document)}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => prepareCorrection(document)}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => showQr(document)}><Icon name="qr" />Ver QR</button>{canManageAll && <button className="archive-button" onClick={() => archiveDocument(document)}><Icon name="archive" />Archivar</button>}</div>
               </article>
             ))}
           </div>
         )}
       </section>}
       {activeView === "reportes" && <section className="reports-section">
-        <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Reporte por fecha y tipo de documento</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
+        <div className="reports-heading"><div><h2>Reporte por fecha y tipo de documento</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length.toLocaleString("es-MX")} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
-        <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Exportar a Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Ver PDF</ActionButton></div>
+        <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
         {reportRangeError && <p role="alert" className="notice error">{reportRangeError}</p>}
-        <div className="report-filters">
-          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
+        <div className="report-filters report-primary-filters">
           <label>Expediente<input list="report-case-files" value={reportCase} onChange={(event) => setReportCase(event.target.value)} placeholder="Escribe parte del número" /></label>
           <datalist id="report-case-files">{caseFiles.map((caseFile) => <option key={caseFile.id} value={caseFile.number} />)}</datalist>
           <label>Desde<input type="date" value={reportStart} onChange={(event) => setReportStart(event.target.value)} /></label>
           <label>Hasta<input type="date" value={reportEnd} onChange={(event) => setReportEnd(event.target.value)} /></label>
           <label>Estatus<select value={reportStatus} onChange={(event) => setReportStatus(event.target.value)}><option value="">Todos</option>{statusCards.map(([status, label]) => <option key={status} value={status}>{label}</option>)}</select></label>
+        </div>
+        <details className="report-advanced-filters" open={reportAdvancedOpen} onToggle={(event) => setReportAdvancedOpen(event.currentTarget.open)}>
+          <summary><span>Más filtros{activeAdvancedReportFilterCount > 0 && <span className="report-filter-count">{activeAdvancedReportFilterCount} activos</span>}</span><small>Seguimiento, tipo, dependencia, abogado, auxiliar y orden.</small></summary>
+          <div className="report-filters report-secondary-filters">
+          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
           <label>Tipo de documento<select value={reportType} onChange={(event) => setReportType(event.target.value)}><option value="">Todos</option>{availableDocumentTypes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Dependencia<select value={reportAgency} onChange={(event) => setReportAgency(event.target.value)}><option value="">Todas</option>{reportAgencyNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Abogado<select value={reportLawyer} onChange={(event) => setReportLawyer(event.target.value)}><option value="">Todos</option>{lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}</select></label>
           <label>Auxiliar<select value={reportAuxiliary} onChange={(event) => setReportAuxiliary(event.target.value)}><option value="">Todos</option>{auxiliaries.map((auxiliaryRecord) => <option key={auxiliaryRecord.id} value={auxiliaryRecord.id}>{auxiliaryRecord.name}</option>)}</select></label>
           <label>Ordenar por días<select value={reportDaySort} onChange={(event) => setReportDaySort(event.target.value)}><option value="">Orden original</option><option value="desc">Más días primero</option><option value="asc">Menos días primero</option></select></label>
-        </div>
-        <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
+          </div>
+        </details>
+        {hasActiveReportFilters && <button type="button" className="secondary report-clear-filters" onClick={clearReportFilters}>Limpiar filtros</button>}
+        <p className="report-table-hint">Desplázate horizontalmente para ver todas las columnas.</p><div className="report-table-wrap" role="region" aria-label="Tabla de reportes. Desplázate horizontalmente para ver todas las columnas." tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
           {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong></td><td>{movement.documents?.case_files?.number}</td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
           {filteredReportDocuments.length === 0 && <tr><td colSpan="12">{reportRangeError ? "Revisa el rango de fechas." : "No hay documentos que coincidan con estos filtros."}</td></tr>}
         </tbody></table></div>
       </section>}
 
       {activeView === "catalogos" && <section className="catalogs-section standalone">
-        <div className="catalogs-heading"><div><p className="eyebrow">CATÁLOGOS</p><h2>Datos de captura</h2><p>Administra tipos, dependencias, abogados, auxiliares y municipios desde un solo lugar.</p></div></div>
+        <div className="catalogs-heading"><div><h2>Datos de captura</h2><p>Administra tipos, dependencias, abogados, auxiliares y municipios desde un solo lugar.</p></div></div>
         <div className="catalogs-grid">
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "document_types", newDocumentTypeName, setNewDocumentTypeName, setDocumentTypes, "Tipo de documento")}>
             <h3>Tipos de documento</h3>
@@ -1713,7 +1909,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <div className="catalog-tags">{availableDocumentTypes.map((name) => {
               const record = documentTypes.find((item) => item.name.toLocaleUpperCase("es-MX") === name.toLocaleUpperCase("es-MX"));
               const isDefault = DEFAULT_DOCUMENT_TYPES.includes(name.toLocaleUpperCase("es-MX"));
-              return <span key={name}>{name}{record && !isDefault && canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("document_types", record, setDocumentTypes, "Tipo de documento")} disabled={busy} aria-label={`Eliminar ${name}`}>×</button>}</span>;
+              return <span key={name}>{name}{record && !isDefault && canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("document_types", record, setDocumentTypes, "Tipo de documento")} disabled={busy} aria-label={`Eliminar ${name}`} title={`Eliminar ${name}`}><Icon name="trash" /></button>}</span>;
             })}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "agencies", newAgencyName, setNewAgencyName, setAgencies, "Dependencia")}>
@@ -1721,7 +1917,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <label>Nueva dependencia<input value={newAgencyName} onChange={(event) => setNewAgencyName(event.target.value)} placeholder="Ejemplo: SECRETARÍA" /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar dependencia</button>
             <div className="catalog-tags">
-              {agencies.map((record) => <span className={isObsoleteAgencyName(record.name) ? "catalog-invalid" : ""} key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("agencies", record, setAgencies, "Dependencia")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}
+              {agencies.map((record) => <span className={isObsoleteAgencyName(record.name) ? "catalog-invalid" : ""} key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("agencies", record, setAgencies, "Dependencia")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}
               {DEFAULT_AGENCIES.filter((name) => !agencies.some((record) => record.name.toLocaleUpperCase("es-MX") === name.toLocaleUpperCase("es-MX"))).map((name) => <span key={name}>{name}</span>)}
             </div>
           </form>
@@ -1729,31 +1925,31 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <h3>Abogados</h3>
             <label>Nombre del abogado<input value={newLawyerName} onChange={(event) => setNewLawyerName(event.target.value)} placeholder="Ejemplo: LIC. ANA PÉREZ" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar abogado</button>
-            <div className="catalog-tags">{lawyers.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("lawyers", record, setLawyers, "Abogado")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{lawyers.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("lawyers", record, setLawyers, "Abogado")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "auxiliaries", newAuxiliaryName, setNewAuxiliaryName, setAuxiliaries, "Auxiliar")}>
             <h3>Auxiliares</h3>
             <label>Nombre del auxiliar<input value={newAuxiliaryName} onChange={(event) => setNewAuxiliaryName(event.target.value)} placeholder="Ejemplo: MARÍA LÓPEZ" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar auxiliar</button>
-            <div className="catalog-tags">{auxiliaries.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("auxiliaries", record, setAuxiliaries, "Auxiliar")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{auxiliaries.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("auxiliaries", record, setAuxiliaries, "Auxiliar")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "municipalities", newMunicipalityName, setNewMunicipalityName, setMunicipalities, "Municipio")}>
             <h3>Municipios</h3>
             <label>Nuevo municipio<input value={newMunicipalityName} onChange={(event) => setNewMunicipalityName(event.target.value)} placeholder="Escribe un municipio adicional" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar municipio</button>
-            <div className="catalog-tags">{municipalities.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("municipalities", record, setMunicipalities, "Municipio")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{municipalities.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("municipalities", record, setMunicipalities, "Municipio")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
         </div>
       </section>}
 
       {activeView === "usuarios" && <section className="users-section standalone">
-        <div className="users-heading"><div><p className="eyebrow">PERMISOS</p><h2>Usuarios del sistema</h2><p>El usuario entra con nombre de usuario y contraseña; no necesita escribir correo.</p></div><strong>{ROLE_LABELS[currentRole]}</strong></div>
+        <div className="users-heading"><div><h2>Usuarios del sistema</h2><p>El usuario entra con nombre de usuario y contraseña; no necesita escribir correo.</p></div><strong>Tu rol: {ROLE_LABELS[currentRole]}</strong></div>
         {!canManageUsers ? <p className="empty-state">Tu perfil solo permite consultar información.</p> : <div className="users-grid">
           <form className="user-card" onSubmit={createSystemUser}>
             <h3>Crear usuario</h3>
             <label>Usuario<input value={newUsername} onChange={(event) => setNewUsername(event.target.value)} placeholder="Ejemplo: supervisor1" required /></label>
             <label>Contraseña<input type="password" value={newUserPassword} onChange={(event) => setNewUserPassword(event.target.value)} placeholder="Mínimo 6 caracteres" required /></label>
-            <label>Permiso<select value={newUserRole} onChange={(event) => setNewUserRole(event.target.value)}>{Object.entries(ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}</select></label>
+            <label>Permiso<select value={newUserRole} onChange={(event) => setNewUserRole(event.target.value)}>{Object.entries(ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}</select><small className="user-permission-hint">El permiso determina qué pantallas y acciones podrá usar.</small></label>
             <ActionButton type="submit" icon="users" disabled={busy}>{busy ? "Creando…" : "Crear usuario"}</ActionButton>
           </form>
           <div className="user-card">
@@ -1763,7 +1959,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         </div>}
       </section>}
       {activeView === "archivados" && <section className="archived-section">
-        <div className="archived-heading"><div><p className="eyebrow">DOCUMENTOS OCULTOS</p><h2>Archivados</h2><p>Estos documentos no aparecen en la operación diaria, pero conservan todo su historial.</p></div><strong>{archivedDocuments.length} archivados</strong></div>
+        <div className="archived-heading"><div><p>Estos documentos no aparecen en la operación diaria, pero conservan todo su historial.</p></div><strong>{archivedDocuments.length.toLocaleString("es-MX")} archivados</strong></div>
         {archivedDocuments.length === 0 ? <p className="empty-state">No hay documentos archivados.</p> : <div className="documents-list">
           {archivedDocuments.map((document) => <article className="document-row archived-row" data-status={document.status} key={document.id}><div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name} — {formatStatus(document.status)}</span><span>Archivado: {formatOfficeDateTime(document.archived_at)}</span></div><div className="row-actions"><button onClick={() => restoreDocument(document)} disabled={documentSaveBlocked}><Icon name="history" />Restaurar</button><button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button>{canManageAll && <ActionButton type="button" icon="trash" className="danger-button" onClick={() => prepareDeletion(document)} disabled={documentSaveBlocked}>Eliminar definitivamente</ActionButton>}</div></article>)}
         </div>}
@@ -1771,9 +1967,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       {deletePreview && <DocumentDeletionDialog key={deletePreview.id} document={deletePreview} name={formatDocumentName(deletePreview)} busy={busy} pending={pendingDeletion} message={message?.scope === "documentDeletion" ? message : null} onClose={() => { if (!deletionInFlight.current && !deletionClient.hasPending()) { setDeletePreview(null); setMessage(null); } }} onDelete={deleteArchivedDocument} onVerify={() => deleteArchivedDocument(null, true)} />}
       {casePreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Expediente ${casePreview}`}>
-          <section className="case-modal">
+          <section ref={caseModalRef} className="case-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setCasePreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">EXPEDIENTE</p>
             <h2>{casePreview}</h2>
             <p>{casePreviewDocuments.length} documentos activos relacionados</p>
             <div className="case-summary-grid" aria-label="Resumen del expediente">
@@ -1802,7 +1997,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
                     <strong>{formatOfficeDateTime(document.last_movement_at)}</strong>
                     {isOutsideOffice(document.status) && <small className="time-outside">Fuera: {formatTimeOutside(document.last_movement_at, currentTime)}</small>}
                   </div>
-                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => { setCasePreview(null); showHistory(document); }}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
+                  <div className="case-document-actions">{canOperate && document.status === "RECHAZADO" && <button onClick={() => { setCasePreview(null); markRejectedDocumentReady(document); }}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => { setCasePreview(null); prepareSend(document); }}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => { setCasePreview(null); prepareCorrection(document); }}><Icon name="edit" />Editar</button>}<button className="secondary" data-history-document-id={document.id} onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => { setCasePreview(null); showQr(document); }}>QR</button></div>
                 </article>
               ))}
             </div>
@@ -1811,9 +2006,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {qrPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Código QR del documento">
-          <section className="qr-modal">
+          <section ref={qrModalRef} className="qr-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setQrPreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">CÓDIGO QR</p>
             <h2>Expediente {qrPreview.document.case_files.number}</h2>
             <p>{formatDocumentName(qrPreview.document)} · {qrPreview.document.agencies.name}</p><small>Formato de impresión: etiqueta 40 × 30 mm</small>
             {qrPreview.dataUrl ? <img src={qrPreview.dataUrl} alt={`QR del expediente ${qrPreview.document.case_files.number}`} /> : qrPreview.error ? <><p role="alert">No fue posible generar el QR. El documento sigue guardado.</p><button onClick={() => showQr(qrPreview.document)}>Volver a generar QR</button></> : <p aria-live="polite">Preparando QR…</p>}
@@ -1824,13 +2018,17 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {historyPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Historial del documento">
-          <section className="history-modal">
-            <button className="modal-close" onClick={() => setHistoryPreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">HISTORIAL COMPLETO</p>
+          <section ref={historyModalRef} className="history-modal" tabIndex={-1}>
+            <button className="modal-close" onClick={() => {
+              const parentCase = historyParentCaseRef.current;
+              historyParentCaseRef.current = null;
+              setHistoryPreview(null);
+              if (parentCase) setCasePreview(parentCase);
+            }} aria-label="Cerrar">×</button>
             <h2>{historyPreview.document.case_files.number}</h2>
             <p className="history-document-name">{formatDocumentName(historyPreview.document)} · {historyPreview.document.agencies.name}</p>
             <ol className="timeline">
-              {historyPreview.movements.map((movement) => (
+              {historyPreview.movements.length === 0 ? <li className="timeline-empty" role="status">Este documento no tiene movimientos registrados.</li> : historyPreview.movements.map((movement) => (
                 <li key={movement.id}><span>{formatOfficeDateTime(movement.occurred_at)}</span><strong className="document-status" data-status={movement.status}>{formatStatus(movement.status)}</strong>{movement.receipt_number && <p><b>Boleta:</b> {movement.receipt_number}</p>}{movement.rejection_reason && <p><b>Motivo:</b> {movement.rejection_reason}</p>}{movement.notes && <p><b>Observaciones:</b> {movement.notes}</p>}</li>
               ))}
             </ol>
@@ -1839,9 +2037,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       )}
       {editPreview && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Editar documento">
-          <form className="edit-modal" onSubmit={saveStatusCorrection}>
+          <form ref={editModalRef} className="edit-modal" tabIndex={-1} onSubmit={saveStatusCorrection}>
             <button type="button" className="modal-close" onClick={() => setEditPreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">CORRECCIÓN</p>
             <h2>Editar documento</h2>
             <p>{editPreview.case_files.number} · {formatDocumentName(editPreview)}</p>
             <div className="status-change-preview"><span>Actual</span><strong>{formatStatus(editPreview.status)}</strong><span>Nuevo</span><strong>{formatStatus(correctedStatus)}</strong></div>
