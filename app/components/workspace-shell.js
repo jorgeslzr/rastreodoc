@@ -20,7 +20,7 @@ function NavigationItems({ items, activeView, onNavigate }) {
   </button>);
 }
 
-export default function WorkspaceShell({ children, priorityNotice, activeView, title, eyebrow, navigation, onNavigate, username, roleLabel, onSignOut, search, onSearch, summaries, overdueCount }) {
+export default function WorkspaceShell({ children, priorityNotice, activeView, title, navigation, onNavigate, username, roleLabel, onSignOut, search, onSearch, overdueCount }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const sidebar = useRef(null);
   const menuToggle = useRef(null);
@@ -99,12 +99,7 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
       <main className="page-shell" id="workspace-content">
         {priorityNotice}
         <div className="page-heading">
-          <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>
-          {summaries.length > 0 && <section className="summary-strip" aria-label="Indicadores de documentos">
-            {summaries.map((item) => <div className="summary-tile" key={item.label} role="group" aria-label={item.label}>
-              <Icon name={item.icon} /><strong className="summary-value">{item.value.toLocaleString("es-MX")}</strong><span>{item.label}</span>
-            </div>)}
-          </section>}
+          <h1>{title}</h1>
         </div>
         <nav className="section-menu" aria-label="Accesos de sección"><NavigationItems items={navigation} activeView={activeView} onNavigate={navigate} /></nav>
         {children}

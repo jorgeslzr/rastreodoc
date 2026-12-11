@@ -683,7 +683,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       return;
     }
 
-    const confirmed = window.confirm(`Cambiar contraseña de ${profile.username}. ¿Confirmas?`);
+    const confirmed = window.confirm(`¿Cambiar la contraseña de ${profile.username}? En su próximo acceso deberá usar la nueva contraseña.`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -711,7 +711,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }
 
   async function deleteSystemUser(profile) {
-    const confirmed = window.confirm(`Eliminar usuario ${profile.username}. Esta acción no elimina movimientos históricos. ¿Confirmas?`);
+    const confirmed = window.confirm(`¿Eliminar el usuario ${profile.username}? Ya no podrá iniciar sesión. Sus movimientos históricos se conservarán.`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -843,7 +843,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }
 
   async function deleteCatalogItem(table, record, collectionSetter, itemLabel) {
-    const confirmed = window.confirm(`¿Eliminar ${itemLabel.toLocaleLowerCase("es-MX")} "${record.name}"?`);
+    const confirmed = window.confirm(`¿Eliminar ${itemLabel.toLocaleLowerCase("es-MX")} "${record.name}" del catálogo?`);
     if (!confirmed) return;
 
     setBusy(true);
@@ -1502,7 +1502,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
     const rows = filteredReportDocuments.map((movement) => `<tr><td>${escapeHtml(movement.date_label)}</td><td>${elapsedDays(movement.occurred_at, currentTime)}</td><td>${escapeHtml(movement.documents?.case_files?.number)}</td><td>${escapeHtml(movement.documents?.auxiliaries?.name || "—")}</td><td>${escapeHtml(movement.documents ? formatDocumentName(movement.documents) : "")}</td><td>${escapeHtml(deedColumn(movement.documents, "folio_forma") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "municipality") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "cadastral_file_number") || "—")}</td><td>${escapeHtml(movement.documents?.lawyers?.name || "—")}</td><td>${escapeHtml(movement.documents?.agencies?.name)}</td><td>${escapeHtml(formatStatus(movement.documents?.status))}</td><td>${escapeHtml(movement.receipt_number || "—")}</td><td class="signature-line"></td><td class="signature-line"></td></tr>`).join("");
     const alertLabel = reportAlert === "SENT_OVERDUE" ? "Enviados vencidos" : reportAlert === "REJECTED_OVERDUE" ? "Rechazados vencidos" : "";
     const filters = [alertLabel && `Seguimiento: ${alertLabel}`, reportCase && `Expediente: ${reportCase}`, reportStart && `Desde: ${reportStart}`, reportEnd && `Hasta: ${reportEnd}`, reportStatus && `Estatus: ${formatStatus(reportStatus)}`, reportType && `Tipo: ${reportType}`, reportAgency && `Dependencia: ${reportAgency}`, reportLawyer && `Abogado: ${lawyers.find(({ id }) => id === reportLawyer)?.name}`, reportAuxiliary && `Auxiliar: ${auxiliaries.find(({ id }) => id === reportAuxiliary)?.name}`].filter(Boolean).join(" · ") || "Todos los movimientos";
-    popup.document.write(`<!doctype html><html lang="es"><head><title>Reporte RASTREADOC</title><style>@page{size:landscape;margin:8mm}body{font-family:Arial;margin:32px;color:#17232d}header{border-bottom:3px solid #18324a;margin-bottom:24px;padding-bottom:14px}h1{margin:0;color:#18324a}p{color:#667580}.toolbar{margin-bottom:20px}.toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#246b8e;color:white;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:7px 5px;border-bottom:1px solid #dce3e8;text-align:left}th{background:#f4f6f7}.signature-line{min-width:75px;border-bottom:1px solid #17232d}@media print{.toolbar{display:none}body{margin:8mm}}</style></head><body><div class="toolbar"><button onclick="window.print()">Guardar como PDF / Imprimir</button></div><header><h1>RASTREADOC</h1><p>Reporte de documentos actuales — ${escapeHtml(filters)}</p><p>Fechas y horas de la Ciudad de México.</p><strong>${filteredReportDocuments.length} documentos</strong></header><table><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th><th>Quién recibe</th><th>Firma</th></tr></thead><tbody>${rows || '<tr><td colspan="14">No hay documentos para mostrar.</td></tr>'}</tbody></table>${autoPrint ? '<script>window.onload=()=>window.print()</script>' : ""}</body></html>`);
+    popup.document.write(`<!doctype html><html lang="es"><head><title>Reporte RASTREADOC</title><style>@page{size:landscape;margin:8mm}body{font-family:Arial;margin:32px;color:#17232d}header{border-bottom:3px solid #18324a;margin-bottom:24px;padding-bottom:14px}h1{margin:0;color:#18324a}p{color:#667580}.toolbar{margin-bottom:20px}.toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#246b8e;color:white;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:7px 5px;border-bottom:1px solid #dce3e8;text-align:left}th{background:#f4f6f7}.signature-line{min-width:75px;border-bottom:1px solid #17232d}@media print{.toolbar{display:none}body{margin:8mm}}</style></head><body><div class="toolbar"><button onclick="window.print()">Guardar como PDF / Imprimir</button></div><header><h1>RASTREADOC</h1><p>Reporte de documentos actuales — ${escapeHtml(filters)}</p><p>Fechas y horas de la Ciudad de México.</p><strong>${filteredReportDocuments.length.toLocaleString("es-MX")} documentos</strong></header><table><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th><th>Quién recibe</th><th>Firma</th></tr></thead><tbody>${rows || '<tr><td colspan="14">No hay documentos para mostrar.</td></tr>'}</tbody></table>${autoPrint ? '<script>window.onload=()=>window.print()</script>' : ""}</body></html>`);
     popup.document.close();
   }
 
@@ -1521,15 +1521,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
     receipt_number: reportIndexes.latest.get(document.id)?.receipt_number ?? null,
     documents: document,
   })) : [], [documents, reportIndexes, documentDates]);
-  const summaryCounts = useMemo(() => {
-    const counts = { documents: documents.length, authorized: 0, sent: 0 };
-    for (const document of documents) {
-      if (document.status === "AUTORIZADO") counts.authorized++;
-      if (document.status === "ENVIADO") counts.sent++;
-    }
-    return counts;
-  }, [documents]);
-
   if (!isSupabaseConfigured) {
     return <><BrandHeader /><main className="center-shell"><section className="panel"><h1>Falta configurar Supabase</h1><p>Agrega en Vercel las variables NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY para este ambiente y vuelve a desplegar.</p></section></main></>;
   }
@@ -1543,7 +1534,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <><BrandHeader />
       <main className="login-shell">
         <section className="login-copy">
-          <p className="eyebrow">SISTEMA NOTARIAL</p>
           <h1>Todo documento,<br />siempre localizado.</h1>
           <p className="intro">Controla expedientes, documentos y movimientos desde un solo lugar.</p>
         </section>
@@ -1566,7 +1556,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
     const denied = dataIsCurrent && dataLoad.status === "denied";
     const failed = dataIsCurrent && ["error", "denied"].includes(dataLoad.status);
     return <><BrandHeader /><main className="center-shell"><section className="panel data-load-panel" aria-busy={!failed}>
-      <p className="eyebrow">RASTREADOC</p>
       <h1>{denied ? "Acceso pendiente de autorización" : failed ? "No se pudo cargar la información" : "Cargando información…"}</h1>
       <p role={failed ? "alert" : "status"}>{failed ? dataLoad.error : "Estamos cargando tus expedientes y documentos. Espera un momento."}</p>
       {failed && <button onClick={() => setDataLoadAttempt((attempt) => attempt + 1)}>{denied ? "Revisar acceso" : "Reintentar carga"}</button>}
@@ -1644,15 +1633,15 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const storagePercentage = storageUsage === null ? 0 : Math.min(100, (storageUsage / DATABASE_STORAGE_LIMIT_BYTES) * 100);
   const storageStatus = storageLevel(storagePercentage);
   const viewTitles = {
-    panel: ["RESUMEN", "Panel principal"],
-    alta: ["CAPTURA", "Nuevo expediente"],
-    escanear: ["OPERACIÓN RÁPIDA", "Escanear documentos"],
-    boletas: ["ENVÍO", "Capturar boletas"],
-    consulta: ["CONSULTA", "Buscar documentos"],
-    reportes: ["ANÁLISIS", "Reportes"],
-    catalogos: ["CONFIGURACIÓN", "Catálogos"],
-    usuarios: ["SEGURIDAD", "Usuarios"],
-    archivados: ["CONTROL", "Documentos archivados"],
+    panel: "Panel principal",
+    alta: "Nuevo expediente",
+    escanear: "Escanear documentos",
+    boletas: "Capturar boletas",
+    consulta: "Buscar documentos",
+    reportes: "Reportes",
+    catalogos: "Catálogos",
+    usuarios: "Usuarios",
+    archivados: "Documentos archivados",
   };
   const caseFeedback = <>
     {message?.scope === "caseCreation" && <div role={message.type === "error" ? "alert" : "status"} aria-live={message.type === "error" ? undefined : "polite"} className={`notice ${activeView === "alta" ? "" : "page-notice"} ${message.type}`}>{message.text}</div>}
@@ -1671,18 +1660,18 @@ export default function HomePage({ initialView = "panel" } = {}) {
   </div>;
 
   return (
-    <WorkspaceShell activeView={activeView} eyebrow={viewTitles[activeView][0]} title={viewTitles[activeView][1]}
+    <WorkspaceShell activeView={activeView} title={viewTitles[activeView]}
       navigation={[["panel", "Panel"], ...(canOperate ? [["alta", "Alta"], ["boletas", "Boletas"], ["escanear", "Escanear"]] : []), ["consulta", "Buscar"], ["reportes", "Reportes"], ["archivados", "Archivados"], ...(canManageAll ? [["catalogos", "Catálogos"], ["usuarios", "Usuarios"]] : [])]}
       onNavigate={openView} username={currentUsername} roleLabel={ROLE_LABELS[currentRole]} onSignOut={() => supabase.auth.signOut()}
       search={search} onSearch={setSearch} overdueCount={overdueSentDocuments.length + overdueRejectedDocuments.length}
       priorityNotice={activeView === "panel" && (overdueSentDocuments.length > 0 || overdueRejectedDocuments.length > 0) && <section className="overdue-alert overdue-alert-priority" role="alert" aria-label="Documentos que requieren atención">
-        <div className="overdue-alert-copy"><Icon name="bell" className="overdue-alert-icon" /><div><p className="eyebrow">ATENCIÓN</p><h3>Documentos con seguimiento vencido</h3><p>Abre los reportes para darles seguimiento.</p></div></div>
+        <div className="overdue-alert-copy"><Icon name="bell" className="overdue-alert-icon" /><div><h3>Documentos con seguimiento vencido</h3><p>Abre los reportes para darles seguimiento.</p></div></div>
         <div className="overdue-alert-actions">
           {overdueSentDocuments.length > 0 && <button type="button" onClick={() => { setReportAlert("SENT_OVERDUE"); setActiveView("reportes"); }}><strong>{overdueSentDocuments.length}</strong><span>Enviados vencidos</span><small>Registro: más de 30 días · Tesorería: más de 15 días</small></button>}
           {overdueRejectedDocuments.length > 0 && <button type="button" onClick={() => { setReportAlert("REJECTED_OVERDUE"); setActiveView("reportes"); }}><strong>{overdueRejectedDocuments.length}</strong><span>Rechazados vencidos</span><small>Más de 5 días en rechazo</small></button>}
         </div>
       </section>}
-      summaries={activeView === "panel" ? [] : [{ label: "Documentos", value: summaryCounts.documents, icon: "document" }, { label: "Autorizados", value: summaryCounts.authorized, icon: "check" }, { label: "Enviados", value: summaryCounts.sent, icon: "clock" }]}>
+>
       {activeView === "panel" && <section className="dashboard-view">
         <div className="dashboard-actions-heading">
           <h2>Acciones frecuentes</h2>
@@ -1710,7 +1699,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           ))}
         </section>
         {currentRole === "admin" && <section className={`storage-card ${storageStatus.className}`} aria-label="Almacenamiento de la base de datos">
-          <div className="storage-details"><p className="eyebrow">ALMACENAMIENTO</p><h3>Espacio utilizado por RASTREADOC</h3><strong>{storageError ? "No disponible" : storageUsage === null ? "Consultando…" : `${formatStorageSize(storageUsage)} de ${formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}`}</strong>{!storageError && storageUsage !== null && <><div className="storage-meter" role="progressbar" aria-label="Porcentaje de almacenamiento utilizado" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(storagePercentage)}><span style={{ width: `${storagePercentage}%` }} /></div><p className="storage-reading"><b>{storagePercentage.toFixed(1)}% utilizado</b> · Quedan aproximadamente {formatStorageSize(Math.max(0, DATABASE_STORAGE_LIMIT_BYTES - storageUsage))}</p><p className="storage-alert">{storageStatus.message}</p></>}<p>Incluye expedientes, documentos, movimientos, usuarios y catálogos. Límite configurado: {formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}.</p></div>
+          <div className="storage-details"><h3>Espacio utilizado por RASTREADOC</h3><strong>{storageError ? "No disponible" : storageUsage === null ? "Consultando…" : `${formatStorageSize(storageUsage)} de ${formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}`}</strong>{!storageError && storageUsage !== null && <><div className="storage-meter" role="progressbar" aria-label="Porcentaje de almacenamiento utilizado" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(storagePercentage)}><span style={{ width: `${storagePercentage}%` }} /></div><p className="storage-reading"><b>{storagePercentage.toFixed(1)}% utilizado</b> · Quedan aproximadamente {formatStorageSize(Math.max(0, DATABASE_STORAGE_LIMIT_BYTES - storageUsage))}</p><p className="storage-alert">{storageStatus.message}</p></>}<p>Incluye expedientes, documentos, movimientos, usuarios y catálogos. Límite configurado: {formatStorageSize(DATABASE_STORAGE_LIMIT_BYTES)}.</p></div>
           <button className="secondary" onClick={refreshStorageUsage}>Actualizar</button>
         </section>}
       </section>}
@@ -1725,7 +1714,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       <div className="case-creation-column">
       <form className="panel case-panel" onSubmit={createCaseFile}>
         <div>
-          <h2>Nuevo expediente</h2>
+          <h2>Registrar expediente</h2>
           <p>Escribe el número exactamente como aparece en tu otro programa.</p>
         </div>
         <label>Número de expediente<input value={number} onChange={(event) => setNumber(event.target.value)} placeholder="Ejemplo: 2548/2026" autoFocus required disabled={documentSaveBlocked} /></label>
@@ -1777,7 +1766,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
       {activeView === "boletas" && <section className="receipt-section standalone">
         <div className="receipt-heading">
-          <div><p className="eyebrow">BOLETAS</p><h2>Capturar boletas de documentos enviados</h2><p>Usa esta pantalla cuando los documentos ya se quedaron en la dependencia y solo recibiste la boleta.</p></div>
+          <div><h2>Capturar boletas de documentos enviados</h2><p>Usa esta pantalla cuando los documentos ya se quedaron en la dependencia y solo recibiste la boleta.</p></div>
           <strong>{receiptDocuments.length} listos</strong>
         </div>
         <label>Buscar expediente<input list="receipt-case-files" value={receiptCaseSearch} onChange={(event) => setReceiptCaseSearch(event.target.value)} placeholder="Escribe parte del número de expediente" /></label>
@@ -1798,7 +1787,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       </section>}
       {activeView === "escanear" && <section className="scanner-section standalone">
         <div className="scanner-heading">
-          {individualSend ? <h2 ref={individualSendHeadingRef} tabIndex={-1}>Registrar envío de un documento</h2> : <h2>Escanear documentos</h2>}
+          {individualSend ? <h2 ref={individualSendHeadingRef} tabIndex={-1}>Registrar envío de un documento</h2> : <h2>Escanea o captura un código QR</h2>}
         </div>
         {!individualSend && <>
           <form className="scan-form" onSubmit={scanDocument}>
@@ -1848,7 +1837,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         )}
       </section>}
       {activeView === "consulta" && <section className="documents-section standalone">
-        <div className="documents-heading"><div><p className="eyebrow">CONSULTA</p><h2>Todos los documentos</h2></div><button className="secondary" onClick={printSelectedQrLabels} disabled={Boolean(qrTask)}><Icon name="print" />Imprimir QR seleccionados ({selectedQrIds.length})</button></div>
+        <div className="documents-heading"><div><h2>Todos los documentos</h2></div><button className="secondary" onClick={printSelectedQrLabels} disabled={Boolean(qrTask) || selectedQrIds.length === 0} title={selectedQrIds.length === 0 ? "Selecciona al menos un documento para imprimir sus QR" : undefined}><Icon name="print" />Imprimir QR seleccionados ({selectedQrIds.length})</button></div>
         <div className="document-filters">
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filtrar por estatus">
             <option value="">Todos los estatus</option>
@@ -1881,7 +1870,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         )}
       </section>}
       {activeView === "reportes" && <section className="reports-section">
-        <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Reporte por fecha y tipo de documento</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
+        <div className="reports-heading"><div><h2>Reporte por fecha y tipo de documento</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length.toLocaleString("es-MX")} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
         {reportRangeError && <p role="alert" className="notice error">{reportRangeError}</p>}
@@ -1904,14 +1893,14 @@ export default function HomePage({ initialView = "panel" } = {}) {
           </div>
         </details>
         {hasActiveReportFilters && <button type="button" className="secondary report-clear-filters" onClick={clearReportFilters}>Limpiar filtros</button>}
-        <div className="report-table-wrap" role="region" aria-label="Tabla de reportes. Desplázate horizontalmente para ver todas las columnas." tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
+        <p className="report-table-hint">Desplázate horizontalmente para ver todas las columnas.</p><div className="report-table-wrap" role="region" aria-label="Tabla de reportes. Desplázate horizontalmente para ver todas las columnas." tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
           {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong></td><td>{movement.documents?.case_files?.number}</td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
           {filteredReportDocuments.length === 0 && <tr><td colSpan="12">{reportRangeError ? "Revisa el rango de fechas." : "No hay documentos que coincidan con estos filtros."}</td></tr>}
         </tbody></table></div>
       </section>}
 
       {activeView === "catalogos" && <section className="catalogs-section standalone">
-        <div className="catalogs-heading"><div><p className="eyebrow">CATÁLOGOS</p><h2>Datos de captura</h2><p>Administra tipos, dependencias, abogados, auxiliares y municipios desde un solo lugar.</p></div></div>
+        <div className="catalogs-heading"><div><h2>Datos de captura</h2><p>Administra tipos, dependencias, abogados, auxiliares y municipios desde un solo lugar.</p></div></div>
         <div className="catalogs-grid">
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "document_types", newDocumentTypeName, setNewDocumentTypeName, setDocumentTypes, "Tipo de documento")}>
             <h3>Tipos de documento</h3>
@@ -1920,7 +1909,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <div className="catalog-tags">{availableDocumentTypes.map((name) => {
               const record = documentTypes.find((item) => item.name.toLocaleUpperCase("es-MX") === name.toLocaleUpperCase("es-MX"));
               const isDefault = DEFAULT_DOCUMENT_TYPES.includes(name.toLocaleUpperCase("es-MX"));
-              return <span key={name}>{name}{record && !isDefault && canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("document_types", record, setDocumentTypes, "Tipo de documento")} disabled={busy} aria-label={`Eliminar ${name}`}>×</button>}</span>;
+              return <span key={name}>{name}{record && !isDefault && canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("document_types", record, setDocumentTypes, "Tipo de documento")} disabled={busy} aria-label={`Eliminar ${name}`} title={`Eliminar ${name}`}><Icon name="trash" /></button>}</span>;
             })}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "agencies", newAgencyName, setNewAgencyName, setAgencies, "Dependencia")}>
@@ -1928,7 +1917,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <label>Nueva dependencia<input value={newAgencyName} onChange={(event) => setNewAgencyName(event.target.value)} placeholder="Ejemplo: SECRETARÍA" /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar dependencia</button>
             <div className="catalog-tags">
-              {agencies.map((record) => <span className={isObsoleteAgencyName(record.name) ? "catalog-invalid" : ""} key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("agencies", record, setAgencies, "Dependencia")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}
+              {agencies.map((record) => <span className={isObsoleteAgencyName(record.name) ? "catalog-invalid" : ""} key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("agencies", record, setAgencies, "Dependencia")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}
               {DEFAULT_AGENCIES.filter((name) => !agencies.some((record) => record.name.toLocaleUpperCase("es-MX") === name.toLocaleUpperCase("es-MX"))).map((name) => <span key={name}>{name}</span>)}
             </div>
           </form>
@@ -1936,31 +1925,31 @@ export default function HomePage({ initialView = "panel" } = {}) {
             <h3>Abogados</h3>
             <label>Nombre del abogado<input value={newLawyerName} onChange={(event) => setNewLawyerName(event.target.value)} placeholder="Ejemplo: LIC. ANA PÉREZ" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar abogado</button>
-            <div className="catalog-tags">{lawyers.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("lawyers", record, setLawyers, "Abogado")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{lawyers.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("lawyers", record, setLawyers, "Abogado")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "auxiliaries", newAuxiliaryName, setNewAuxiliaryName, setAuxiliaries, "Auxiliar")}>
             <h3>Auxiliares</h3>
             <label>Nombre del auxiliar<input value={newAuxiliaryName} onChange={(event) => setNewAuxiliaryName(event.target.value)} placeholder="Ejemplo: MARÍA LÓPEZ" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar auxiliar</button>
-            <div className="catalog-tags">{auxiliaries.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("auxiliaries", record, setAuxiliaries, "Auxiliar")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{auxiliaries.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("auxiliaries", record, setAuxiliaries, "Auxiliar")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "municipalities", newMunicipalityName, setNewMunicipalityName, setMunicipalities, "Municipio")}>
             <h3>Municipios</h3>
             <label>Nuevo municipio<input value={newMunicipalityName} onChange={(event) => setNewMunicipalityName(event.target.value)} placeholder="Escribe un municipio adicional" required /></label>
             <button type="submit" disabled={busy}><Icon name="plus" />Agregar municipio</button>
-            <div className="catalog-tags">{municipalities.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("municipalities", record, setMunicipalities, "Municipio")} disabled={busy} aria-label={`Eliminar ${record.name}`}>×</button>}</span>)}</div>
+            <div className="catalog-tags">{municipalities.map((record) => <span key={record.id}>{record.name}{canManageAll && <button type="button" className="catalog-delete" onClick={() => deleteCatalogItem("municipalities", record, setMunicipalities, "Municipio")} disabled={busy} aria-label={`Eliminar ${record.name}`} title={`Eliminar ${record.name}`}><Icon name="trash" /></button>}</span>)}</div>
           </form>
         </div>
       </section>}
 
       {activeView === "usuarios" && <section className="users-section standalone">
-        <div className="users-heading"><div><p className="eyebrow">PERMISOS</p><h2>Usuarios del sistema</h2><p>El usuario entra con nombre de usuario y contraseña; no necesita escribir correo.</p></div><strong>{ROLE_LABELS[currentRole]}</strong></div>
+        <div className="users-heading"><div><h2>Usuarios del sistema</h2><p>El usuario entra con nombre de usuario y contraseña; no necesita escribir correo.</p></div><strong>Tu rol: {ROLE_LABELS[currentRole]}</strong></div>
         {!canManageUsers ? <p className="empty-state">Tu perfil solo permite consultar información.</p> : <div className="users-grid">
           <form className="user-card" onSubmit={createSystemUser}>
             <h3>Crear usuario</h3>
             <label>Usuario<input value={newUsername} onChange={(event) => setNewUsername(event.target.value)} placeholder="Ejemplo: supervisor1" required /></label>
             <label>Contraseña<input type="password" value={newUserPassword} onChange={(event) => setNewUserPassword(event.target.value)} placeholder="Mínimo 6 caracteres" required /></label>
-            <label>Permiso<select value={newUserRole} onChange={(event) => setNewUserRole(event.target.value)}>{Object.entries(ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}</select></label>
+            <label>Permiso<select value={newUserRole} onChange={(event) => setNewUserRole(event.target.value)}>{Object.entries(ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}</select><small className="user-permission-hint">El permiso determina qué pantallas y acciones podrá usar.</small></label>
             <ActionButton type="submit" icon="users" disabled={busy}>{busy ? "Creando…" : "Crear usuario"}</ActionButton>
           </form>
           <div className="user-card">
@@ -1970,7 +1959,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         </div>}
       </section>}
       {activeView === "archivados" && <section className="archived-section">
-        <div className="archived-heading"><div><p className="eyebrow">DOCUMENTOS OCULTOS</p><h2>Archivados</h2><p>Estos documentos no aparecen en la operación diaria, pero conservan todo su historial.</p></div><strong>{archivedDocuments.length} archivados</strong></div>
+        <div className="archived-heading"><div><p>Estos documentos no aparecen en la operación diaria, pero conservan todo su historial.</p></div><strong>{archivedDocuments.length.toLocaleString("es-MX")} archivados</strong></div>
         {archivedDocuments.length === 0 ? <p className="empty-state">No hay documentos archivados.</p> : <div className="documents-list">
           {archivedDocuments.map((document) => <article className="document-row archived-row" data-status={document.status} key={document.id}><div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><span>{document.agencies.name} — {formatStatus(document.status)}</span><span>Archivado: {formatOfficeDateTime(document.archived_at)}</span></div><div className="row-actions"><button onClick={() => restoreDocument(document)} disabled={documentSaveBlocked}><Icon name="history" />Restaurar</button><button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button>{canManageAll && <ActionButton type="button" icon="trash" className="danger-button" onClick={() => prepareDeletion(document)} disabled={documentSaveBlocked}>Eliminar definitivamente</ActionButton>}</div></article>)}
         </div>}
@@ -1980,7 +1969,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Expediente ${casePreview}`}>
           <section ref={caseModalRef} className="case-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setCasePreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">EXPEDIENTE</p>
             <h2>{casePreview}</h2>
             <p>{casePreviewDocuments.length} documentos activos relacionados</p>
             <div className="case-summary-grid" aria-label="Resumen del expediente">
@@ -2020,7 +2008,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Código QR del documento">
           <section ref={qrModalRef} className="qr-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setQrPreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">CÓDIGO QR</p>
             <h2>Expediente {qrPreview.document.case_files.number}</h2>
             <p>{formatDocumentName(qrPreview.document)} · {qrPreview.document.agencies.name}</p><small>Formato de impresión: etiqueta 40 × 30 mm</small>
             {qrPreview.dataUrl ? <img src={qrPreview.dataUrl} alt={`QR del expediente ${qrPreview.document.case_files.number}`} /> : qrPreview.error ? <><p role="alert">No fue posible generar el QR. El documento sigue guardado.</p><button onClick={() => showQr(qrPreview.document)}>Volver a generar QR</button></> : <p aria-live="polite">Preparando QR…</p>}
@@ -2038,7 +2025,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
               setHistoryPreview(null);
               if (parentCase) setCasePreview(parentCase);
             }} aria-label="Cerrar">×</button>
-            <p className="eyebrow">HISTORIAL COMPLETO</p>
             <h2>{historyPreview.document.case_files.number}</h2>
             <p className="history-document-name">{formatDocumentName(historyPreview.document)} · {historyPreview.document.agencies.name}</p>
             <ol className="timeline">
@@ -2053,7 +2039,6 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Editar documento">
           <form ref={editModalRef} className="edit-modal" tabIndex={-1} onSubmit={saveStatusCorrection}>
             <button type="button" className="modal-close" onClick={() => setEditPreview(null)} aria-label="Cerrar">×</button>
-            <p className="eyebrow">CORRECCIÓN</p>
             <h2>Editar documento</h2>
             <p>{editPreview.case_files.number} · {formatDocumentName(editPreview)}</p>
             <div className="status-change-preview"><span>Actual</span><strong>{formatStatus(editPreview.status)}</strong><span>Nuevo</span><strong>{formatStatus(correctedStatus)}</strong></div>
