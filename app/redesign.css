@@ -136,8 +136,8 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .quick-action-card:hover { border-color:var(--gold); background:var(--ivory); }
 .quick-action-card > .ui-icon { flex-shrink:0; width:26px; height:26px; color:var(--gold-ink); }
 .quick-action-copy { display:grid; gap:5px; min-width:0; }
-.quick-action-copy strong { color:var(--ink); }
-.quick-action-copy small { color:var(--muted); font-size:12px; line-height:1.35; }
+.quick-action-copy strong { color:var(--ink); line-height:1.25; }
+.quick-action-copy small { margin:0; color:var(--muted); font-size:12px; line-height:1.35; }
 .dashboard-cards { grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; }
 .dashboard-card { min-height:106px; padding:18px; border-radius:16px; box-shadow:var(--card-shadow); }
 .dashboard-card:hover,.dashboard-card.active { border-color:var(--gold); background:var(--surface-hover); }

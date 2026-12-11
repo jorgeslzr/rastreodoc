@@ -224,7 +224,6 @@ button:disabled { opacity:.65; cursor:wait; }
 .quick-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin:0 0 22px; }
 .quick-action-card { min-height:132px; padding:20px; border:1px solid var(--line); background:white; color:var(--navy); text-align:left; box-shadow:0 10px 24px rgba(24,50,74,.06); }
 .quick-action-card:hover { transform:translateY(-1px); border-color:var(--blue); background:#f7fbfd; }
-.quick-action-card span { display:grid; place-items:center; width:34px; height:34px; margin-bottom:14px; border-radius:999px; background:var(--gold); color:var(--navy); font-weight:800; }
 .quick-action-card strong { display:block; font-size:17px; }
 .quick-action-card small { display:block; margin-top:7px; color:var(--muted); line-height:1.35; }
 .operation-strip { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:20px; }
