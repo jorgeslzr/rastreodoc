@@ -1633,7 +1633,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const storagePercentage = storageUsage === null ? 0 : Math.min(100, (storageUsage / DATABASE_STORAGE_LIMIT_BYTES) * 100);
   const storageStatus = storageLevel(storagePercentage);
   const viewTitles = {
-    panel: "Panel principal",
+    panel: "¿Qué necesitas hacer hoy?",
     alta: "Nuevo expediente",
     escanear: "Escanear documentos",
     boletas: "Capturar boletas",
@@ -1674,23 +1674,23 @@ export default function HomePage({ initialView = "panel" } = {}) {
 >
       {activeView === "panel" && <section className="dashboard-view">
         <div className="dashboard-actions-heading">
-          <h2>Acciones frecuentes</h2>
-          <p>Atajos para las tareas que más se usan en la oficina.</p>
+          <h2>Elige una tarea para empezar</h2>
+          <p>Te llevamos directo a lo que necesitas hacer.</p>
         </div>
         <section className="quick-actions" aria-label="Acciones principales">
           {(canOperate ? [
-            ["alta", "plus", "Alta de expediente", "Crear expediente y agregar documentos"],
-            ["consulta", "search", "Buscar documentos", "Encontrar por número, tipo o dependencia"],
-            ["boletas", "ticket", "Capturar boletas", "Registrar envíos sin el QR"],
-            ["escanear", "scan", "Escanear regresos", "Autorizar o rechazar documentos"],
-          ] : [["consulta", "search", "Buscar documentos", "Encontrar por número, tipo o dependencia"]]).map(([view, icon, title, text]) => (
+            ["alta", "plus", "Nuevo expediente", "Registra uno y agrega sus documentos"],
+            ["consulta", "search", "Buscar documentos", "Busca por número, tipo o dependencia"],
+            ["boletas", "ticket", "Registrar boleta", "Añade la boleta de un documento enviado"],
+            ["escanear", "scan", "Revisar documentos", "Escanea el QR para autorizar o rechazar uno"],
+          ] : [["consulta", "search", "Buscar documentos", "Busca por número, tipo o dependencia"]]).map(([view, icon, title, text]) => (
             <button className="quick-action-card" key={view} onClick={() => openView(view)}>
               <Icon name={icon} />
               <span className="quick-action-copy"><strong>{title}</strong><small>{text}</small></span>
             </button>
           ))}
         </section>
-        <div className="dashboard-status-heading"><h2>Estado de documentos</h2><p>Selecciona un estado para filtrar la lista.</p></div>
+        <div className="dashboard-status-heading"><h2>Tus documentos por estado</h2><p>Elige una categoría para abrir la lista.</p></div>
         <section className="dashboard-cards" aria-label="Resumen de documentos">
           {statusCards.map(([status, label]) => (
             <button className={`dashboard-card ${statusFilter === status ? "active" : ""}`} data-status={status} key={status} onClick={() => { setStatusFilter(status); setActiveView("consulta"); }}>

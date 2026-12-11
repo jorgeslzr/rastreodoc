@@ -70,7 +70,7 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .workspace-signout { font-size:12px; }
 .workspace-app .page-shell { width:auto; max-width:1800px; min-width:0; margin:0 auto; padding:30px 36px 56px; }
 .workspace-app .page-heading { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; gap:24px; margin-bottom:24px; }
-.workspace-app .page-heading h1 { font-size:clamp(34px,3.4vw,54px); }
+.workspace-app .page-heading h1 { font-size:clamp(32px,3vw,46px); line-height:1.12; letter-spacing:-.025em; }
 .section-menu { display:flex; gap:4px; overflow-x:auto; margin-bottom:26px; padding:6px; border:1px solid var(--line); border-radius:17px; background:var(--white); box-shadow:var(--card-shadow); scrollbar-width:thin; }
 .section-menu button { position:relative; display:flex; flex:1 0 auto; align-items:center; justify-content:center; gap:9px; min-height:50px; padding:0 15px; border-radius:12px; background:transparent; color:var(--ink); box-shadow:none; font-size:14px; white-space:nowrap; }
 .section-menu button:hover { background:var(--surface-muted); }
@@ -128,7 +128,7 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
 .quick-actions { grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
 .quick-action-card { display:flex; align-items:center; justify-content:flex-start; gap:13px; min-height:92px; border-radius:14px; box-shadow:var(--card-shadow); text-align:left; }
 .quick-action-card:hover { border-color:var(--gold); background:var(--ivory); }
-.quick-action-card > .ui-icon { flex-shrink:0; width:26px; height:26px; color:var(--gold-ink); }
+.quick-action-card > .ui-icon { display:block; flex-shrink:0; width:44px; height:44px; padding:10px; border-radius:13px; background:var(--surface-hover); color:var(--gold-ink); }
 .quick-action-copy { display:grid; gap:5px; min-width:0; }
 .quick-action-copy strong { color:var(--ink); line-height:1.25; }
 .quick-action-copy small { margin:0; color:var(--muted); font-size:12px; line-height:1.35; }
