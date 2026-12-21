@@ -1233,12 +1233,80 @@ class BrowserOperations(unittest.TestCase):
         page.get_by_role("button",name="Ejecutivo",exact=True).click()
         panel=page.locator(".executive")
         expect(panel.get_by_text("Comparativa mensual")).to_be_visible()
-        panel.locator("select").select_option("7")
+        panel.get_by_label("Último movimiento hace al menos").select_option("7")
         panel.get_by_text("Auxiliares",exact=True).click()
         page.set_viewport_size({"width":390,"height":844})
         assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
         panel.get_by_text("Ver productividad completa").click()
         expect(panel).to_have_count(0)
+
+    def test_case_signals(self):
+        def configure(f):
+            f.rows["profiles"][0]["role"] = "supervisor"
+            f.document["case_files"] = {"number": "2026-0147"}
+            now = datetime.now(timezone.utc)
+            for i, (number, status, days, label) in enumerate([
+                ("2026-0147", "ENVIADO", 29, "Inscripción"),
+                ("2026-0147", "RECHAZADO", 9, "Libertad de gravamen"),
+                ("2026-0820", "ENVIADO", 27, "Aviso preventivo"),
+                ("2026-0135", "REENVIADO", 30, "Antecedentes"),
+                ("2026-0319", "ENVIADO", 4, "Inscripción"),
+                ("2026-0440", "ENVIADO", 13, "Inscripción"),
+                ("2026-1082", "EN_OFICINA", 1, "Cancelación"),
+                ("2026-0300", "AUTORIZADO", 45, "Concluido"),
+            ], 2):
+                doc = copy.deepcopy(f.document)
+                doc.update(id=f"aaaaaaaa-aaaa-4aaa-8aaa-{i:012d}", case_files={"number": number},
+                           label=label, status=status, last_movement_at=(now-timedelta(days=days,minutes=5)).isoformat())
+                f.extra_documents.append(doc)
+
+        page, fixture = self.open_app("normal", configure=configure)
+        self.visual_navigate(page, "Reportes")
+        page.get_by_role("button", name="Ejecutivo", exact=True).click()
+        board = page.get_by_role("region", name="Semáforo de expedientes")
+        rows = board.locator(".signal-row")
+        expect(board.locator(".signal-filters strong")).to_have_text(["6", "1", "2", "2", "1"])
+        expect(rows).to_have_count(5)
+        expect(rows.first).to_contain_text("4 días de retraso")
+        expect(rows.first).to_contain_text("Libertad de gravamen")
+        expect(rows.nth(1)).to_contain_text("Vence hoy")
+        board.get_by_role("button", name="Siguiente").click()
+        expect(rows).to_have_count(1)
+        board.get_by_label("Por página").select_option("25")
+        expect(rows).to_have_count(6)
+        board.get_by_label("Por página").select_option("5")
+        board.locator('button[data-due="SOON"]').click()
+        expect(rows).to_have_count(2)
+        search = board.get_by_role("searchbox")
+        search.fill("0147")
+        expect(rows).to_have_count(0)
+        board.get_by_role("button", name="Limpiar filtros").click()
+        board.locator('button[data-due="LATE"]').click()
+        search.fill("0147")
+        expect(rows).to_have_count(1)
+        rows.first.press("Enter")
+        dialog = page.get_by_role("dialog", name="Expediente 2026-0147")
+        expect(dialog.locator(".signal-summary .signal-badge")).to_have_text(["1 vencido", "1 por vencer", "1 sin plazo"])
+        dialog.get_by_role("button", name="Pendientes 3").click()
+        expect(dialog.locator(".case-document-card").first).to_contain_text("Libertad de gravamen")
+        page.keyboard.press("Escape")
+        expect(rows.first).to_be_focused()
+        expect(search).to_have_value("0147")
+        search.fill("")
+        board.locator('button[data-due="ALL"]').click()
+        for width in (390, 320, 768):
+            page.set_viewport_size({"width":width,"height":844})
+            self.assertTrue(board.evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width+1)
+        self.assertEqual(fixture.operations, [])
+
+    def test_case_signals_empty(self):
+        page, _ = self.open_app("normal", configure=lambda f: f.document.update(status="AUTORIZADO"))
+        self.visual_navigate(page, "Reportes")
+        page.get_by_role("button", name="Ejecutivo", exact=True).click()
+        board = page.get_by_role("region", name="Semáforo de expedientes")
+        expect(board.get_by_role("status")).to_have_text("Sin expedientes activos.")
+        expect(board.locator(".signal-row")).to_have_count(0)
 
     def test_activity_report(self):
         def configure(f):

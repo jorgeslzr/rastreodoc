@@ -2,6 +2,8 @@
 
 import { actions, activityEntries, filterActivity } from "@/lib/activity.mjs";
 import { overview, monthly } from "@/lib/executive.mjs";
+import { comparePending } from "@/lib/case-signals.mjs";
+import CaseSignals, { CaseSignalSummary } from "./components/case-signals";
 import { activityIndex, metrics, productivity } from "@/lib/productivity.mjs";
 import { deadline, defaultSent, labels as deadlineLabels } from "@/lib/deadlines.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -413,6 +415,7 @@ function Executive({ documents, lawyers, auxiliaries, openCase, currentTime, nav
         [due.LATE,"Documentos vencidos","Fuera de plazo"],[due.SOON,"Por vencer","Hoy o en 1 a 3 días"]].map(([n,title,hint])=>
         <div key={title}><span>{title}</span><strong>{n.toLocaleString("es-MX")}</strong><small>{hint}</small></div>)}
     </div>
+    <CaseSignals documents={documents} openCase={openCase} documentName={formatDocumentName} />
     <div className="exec-grid">
       <article>
         <h3>Cumplimiento de plazos</h3>
@@ -749,9 +752,7 @@ function CaseTimeline({ documents }) {
 function CaseContents({ documents, children }) {
   const [view, setView] = useState("all");
   const [attempt, setAttempt] = useState(0);
-  const pending = documents.filter(item => item.status !== "AUTORIZADO");
-  const late = pending.filter(item => item.due?.category);
-  const queue = [...late, ...pending.filter(item => !item.due?.category)];
+  const pending = documents.filter(item => item.status !== "AUTORIZADO").sort(comparePending);
   return <>
     <div className="case-views" role="group" aria-label="Vista del expediente">
       {[["all", "Documentos", documents.length], ["pending", "Pendientes", pending.length], ["history", "Movimientos"]].map(([key,label,count]) =>
@@ -762,7 +763,7 @@ function CaseContents({ documents, children }) {
       <CaseTimeline key={attempt} documents={documents} />
     </> : <>
       {view === "pending" && <p className="case-info">{pending.length ? "Documentos sin autorizar, con los vencidos primero." : "No hay documentos pendientes de autorización."}</p>}
-      {children(view === "pending" ? queue : documents, view)}
+      {children(view === "pending" ? pending : documents, view)}
     </>}
   </>;
 }
@@ -2668,6 +2669,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           <section ref={caseModalRef} className="case-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setCasePreview(null)} aria-label="Cerrar">×</button>
             <h2>{casePreview}</h2>
+            {canManageAll && <CaseSignalSummary documents={casePreviewDocuments} />}
             <CaseContents documents={casePreviewDocuments}>
               {(visibleDocuments, view) => <>
             {view === "all" &&
