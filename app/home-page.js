@@ -1,5 +1,6 @@
 "use client";
 
+import { deadline, defaultSent, labels as deadlineLabels } from "@/lib/deadlines.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import SectionErrorBoundary from "./section-error-boundary";
@@ -238,16 +239,49 @@ function isOutsideOffice(status) {
   return ["ENVIADO", "REENVIADO"].includes(status);
 }
 
-function overdueCategory(document, currentTime) {
-  const days = elapsedDays(document.last_movement_at, currentTime);
-  if (document.status === "RECHAZADO" && days > 5) return "REJECTED_OVERDUE";
-  if (!isOutsideOffice(document.status)) return "";
-
-  const agency = document.agencies?.name?.trim().toLocaleUpperCase("es-MX") ?? "";
-  if (agency.includes("REGISTRO") && days > 30) return "SENT_OVERDUE";
-  if (agency.includes("TESORERÍA") && days > 15) return "SENT_OVERDUE";
-  return "";
+function DeadlineBadge({ item }) {
+  const due = item?.due;
+  return due ? <small className="due-tag" data-due={due.state}>{due.text}</small> : null;
 }
+
+function DeadlineSettings({ agencies, setAgencies }) {
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function save(event, agency) {
+    event.preventDefault();
+    if (saving) return;
+    const fields = new FormData(event.currentTarget);
+    const limits = { sent_days: Number(fields.get("sent")) || null, rejected_days: Number(fields.get("rejected")) || null };
+    const shared = "sent_days" in agency && "rejected_days" in agency;
+    setSaving(true);
+    setNotice("");
+    try {
+      if (shared) {
+        const { error } = await supabase.from("agencies").update(limits).eq("id",agency.id).select("id").single().abortSignal(AbortSignal.timeout(15000));
+        if (error) throw error;
+      }
+      setAgencies(list => list.map(a => a.id === agency.id ? { ...a, ...(shared ? limits : { trial: limits }) } : a));
+      setNotice(agency.name + (shared ? " · Plazos guardados. Los demás equipos los verán al actualizar datos." : " · Prueba aplicada hasta la próxima actualización de datos."));
+    } catch {
+      setNotice("No se confirmó el cambio. Actualiza los datos antes de volver a intentar.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <details className="due-settings">
+    <summary>Plazos de seguimiento por dependencia</summary>
+    <p>Días completos desde el último movimiento. El aviso comienza tres días antes. Deja el campo vacío para volver al valor indicado.</p>
+    {agencies.some(a => !("sent_days" in a)) && <p>Los botones «Probar» solo cambian esta vista. Para compartir los plazos se requiere la actualización de la base de datos.</p>}
+    {agencies.map(a => <form key={a.id} onSubmit={event => save(event,a)}>
+      <strong>{a.name}</strong>
+      <label>Envíos y reingresos<input name="sent" type="number" min="1" max="3650" placeholder={defaultSent(a.name) ?? "Sin plazo"} defaultValue={a.trial?.sent_days ?? a.sent_days ?? ""}/></label>
+      <label>Rechazos<input name="rejected" type="number" min="1" max="3650" placeholder="5" defaultValue={a.trial?.rejected_days ?? a.rejected_days ?? ""}/></label>
+      <button disabled={saving}>{"sent_days" in a ? "Guardar" : "Probar"}</button>
+    </form>)}
+    <p aria-live="polite">{notice}</p>
+  </details>;
+}
+
 
 function isObsoleteAgencyName(name) {
   const upperName = name.trim().toLocaleUpperCase("es-MX");
@@ -277,7 +311,7 @@ function normalizeScannedToken(value) {
   return tokenPart.trim();
 }
 
-function ReportSummary({ rows, currentTime, onAgency, onAlert, alert }) {
+function ReportSummary({ rows, onAgency, onAlert, alert }) {
   const [attempt, setAttempt] = useState(0);
   const [history, setHistory] = useState(null);
   useEffect(() => {
@@ -306,7 +340,7 @@ function ReportSummary({ rows, currentTime, onAgency, onAlert, alert }) {
       group.outside++;
       outside++;
     }
-    const category = overdueCategory(item, currentTime);
+    const category = item.due?.category;
     if (category) group.late++;
     if (category === "SENT_OVERDUE") sent++;
     if (category === "REJECTED_OVERDUE") rejected++;
@@ -389,12 +423,12 @@ function CaseTimeline({ documents }) {
   })}</ol>;
 }
 
-function CaseContents({ documents, currentTime, children }) {
+function CaseContents({ documents, children }) {
   const [view, setView] = useState("all");
   const [attempt, setAttempt] = useState(0);
   const pending = documents.filter(item => item.status !== "AUTORIZADO");
-  const late = pending.filter(item => overdueCategory(item, currentTime));
-  const queue = [...late, ...pending.filter(item => !overdueCategory(item, currentTime))];
+  const late = pending.filter(item => item.due?.category);
+  const queue = [...late, ...pending.filter(item => !item.due?.category)];
   return <>
     <div className="case-views" role="group" aria-label="Vista del expediente">
       {[["all", "Documentos", documents.length], ["pending", "Pendientes", pending.length], ["history", "Movimientos"]].map(([key,label,count]) =>
@@ -442,7 +476,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [newLawyerName, setNewLawyerName] = useState("");
   const [newAuxiliaryName, setNewAuxiliaryName] = useState("");
   const [newMunicipalityName, setNewMunicipalityName] = useState("");
-  const [documents, setDocuments] = useState([]);
+  const [sourceDocuments, setDocuments] = useState([]);
   const [archivedDocuments, setArchivedDocuments] = useState([]);
   const [qrPreview, setQrPreview] = useState(null);
   const [qrTask, setQrTask] = useState(null);
@@ -488,6 +522,10 @@ export default function HomePage({ initialView = "panel" } = {}) {
   const [reportAdvancedOpen, setReportAdvancedOpen] = useState(false);
   const [casePreview, setCasePreview] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const documents = useMemo(() => {
+    const rules = new Map(agencies.map(a => [a.name, a.trial ?? a]));
+    return sourceDocuments.map(doc => ({ ...doc, due: deadline(doc, rules.get(doc.agencies?.name), currentTime) }));
+  }, [sourceDocuments, agencies, currentTime]);
   const scanInputRef = useRef(null);
   const caseSearchRef = useRef(null);
   const scanReceiptRef = useRef(null);
@@ -725,7 +763,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
     loadCompleteData([
       (signal) => fetchCaseFiles(signal),
       (signal) => supabase.from("document_types").select("id, name").order("name").abortSignal(signal),
-      (signal) => supabase.from("agencies").select("id, name").order("name").abortSignal(signal),
+      (signal) => supabase.from("agencies").select("*").order("name").abortSignal(signal),
       (signal) => supabase.from("lawyers").select("id, name").order("name").abortSignal(signal),
       (signal) => supabase.from("auxiliaries").select("id, name").order("name").abortSignal(signal),
       (signal) => supabase.from("municipalities").select("id, name").order("name").abortSignal(signal),
@@ -985,16 +1023,16 @@ export default function HomePage({ initialView = "panel" } = {}) {
 
   async function findOrCreate(table, name) {
     const cleanName = name.trim();
-    const existing = await supabase.from(table).select("id, name").eq("name", cleanName).maybeSingle()
+    const existing = await supabase.from(table).select(table === "agencies" ? "*" : "id, name").eq("name", cleanName).maybeSingle()
       .abortSignal(AbortSignal.timeout(20000));
     if (existing.error) return null;
     if (existing.data) return existing.data;
 
-    const created = await supabase.from(table).insert({ name: cleanName }).select("id, name").single()
+    const created = await supabase.from(table).insert({ name: cleanName }).select(table === "agencies" ? "*" : "id, name").single()
       .abortSignal(AbortSignal.timeout(20000));
     if (created.data) return created.data;
 
-    const repeated = await supabase.from(table).select("id, name").eq("name", cleanName).single()
+    const repeated = await supabase.from(table).select(table === "agencies" ? "*" : "id, name").eq("name", cleanName).single()
       .abortSignal(AbortSignal.timeout(20000));
     return repeated.data;
   }
@@ -1650,7 +1688,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       setMessage({ type: "error", text: reportRangeError });
       return;
     }
-    const headers = ["Último movimiento", "Días en estatus", "Expediente", "Auxiliar", "Documento", "Folio forma", "Municipio", "No. de Exp. Catastral", "Abogado", "Dependencia", "Estatus actual", "Número de boleta", "Quién recibe", "Firma"];
+    const headers = ["Último movimiento", "Días en estatus", "Expediente", "Auxiliar", "Documento", "Folio forma", "Municipio", "No. de Exp. Catastral", "Abogado", "Dependencia", "Estatus actual", "Número de boleta", "Quién recibe", "Firma", "Seguimiento"];
     const safeCsvCell = (value) => {
       let text = String(value ?? "");
       if (/^[=+\-@]/.test(text)) text = `'${text}`;
@@ -1671,6 +1709,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       movement.receipt_number || "",
       "",
       "",
+      movement.documents.due?.text || "",
     ]);
     const csv = [headers, ...rows].map((row) => row.map(safeCsvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
@@ -1705,8 +1744,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
       setMessage({ type: "error", text: "El navegador bloqueó la ventana del reporte. Permite las ventanas emergentes para este sitio y vuelve a intentarlo." });
       return;
     }
-    const rows = filteredReportDocuments.map((movement) => `<tr><td>${escapeHtml(movement.date_label)}</td><td>${elapsedDays(movement.occurred_at, currentTime)}</td><td>${escapeHtml(movement.documents?.case_files?.number)}</td><td>${escapeHtml(movement.documents?.auxiliaries?.name || "—")}</td><td>${escapeHtml(movement.documents ? formatDocumentName(movement.documents) : "")}</td><td>${escapeHtml(deedColumn(movement.documents, "folio_forma") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "municipality") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "cadastral_file_number") || "—")}</td><td>${escapeHtml(movement.documents?.lawyers?.name || "—")}</td><td>${escapeHtml(movement.documents?.agencies?.name)}</td><td>${escapeHtml(formatStatus(movement.documents?.status))}</td><td>${escapeHtml(movement.receipt_number || "—")}</td><td class="signature-line"></td><td class="signature-line"></td></tr>`).join("");
-    const alertLabel = reportAlert === "SENT_OVERDUE" ? "Enviados vencidos" : reportAlert === "REJECTED_OVERDUE" ? "Rechazados vencidos" : "";
+    const rows = filteredReportDocuments.map((movement) => `<tr><td>${escapeHtml(movement.date_label)}</td><td>${elapsedDays(movement.occurred_at, currentTime)}<br>${escapeHtml(movement.documents.due?.text || "")}</td><td>${escapeHtml(movement.documents?.case_files?.number)}</td><td>${escapeHtml(movement.documents?.auxiliaries?.name || "—")}</td><td>${escapeHtml(movement.documents ? formatDocumentName(movement.documents) : "")}</td><td>${escapeHtml(deedColumn(movement.documents, "folio_forma") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "municipality") || "—")}</td><td>${escapeHtml(deedColumn(movement.documents, "cadastral_file_number") || "—")}</td><td>${escapeHtml(movement.documents?.lawyers?.name || "—")}</td><td>${escapeHtml(movement.documents?.agencies?.name)}</td><td>${escapeHtml(formatStatus(movement.documents?.status))}</td><td>${escapeHtml(movement.receipt_number || "—")}</td><td class="signature-line"></td><td class="signature-line"></td></tr>`).join("");
+    const alertLabel = deadlineLabels[reportAlert] || "";
     const filters = [alertLabel && `Seguimiento: ${alertLabel}`, reportCase && `Expediente: ${reportCase}`, reportStart && `Desde: ${reportStart}`, reportEnd && `Hasta: ${reportEnd}`, reportStatus && `Estatus: ${formatStatus(reportStatus)}`, reportType && `Tipo: ${reportType}`, reportAgency && `Dependencia: ${reportAgency}`, reportLawyer && `Abogado: ${lawyers.find(({ id }) => id === reportLawyer)?.name}`, reportAuxiliary && `Auxiliar: ${auxiliaries.find(({ id }) => id === reportAuxiliary)?.name}`].filter(Boolean).join(" · ") || "Todos los movimientos";
     popup.document.write(`<!doctype html><html lang="es"><head><title>Reporte RASTREADOC</title><style>@page{size:landscape;margin:8mm}body{font-family:Arial;margin:32px;color:#17232d}header{border-bottom:3px solid #18324a;margin-bottom:24px;padding-bottom:14px}h1{margin:0;color:#18324a}p{color:#667580}.toolbar{margin-bottom:20px}.toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#246b8e;color:white;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:7px 5px;border-bottom:1px solid #dce3e8;text-align:left}th{background:#f4f6f7}.signature-line{min-width:75px;border-bottom:1px solid #17232d}@media print{.toolbar{display:none}body{margin:8mm}}</style></head><body><div class="toolbar"><button onclick="window.print()">Guardar como PDF / Imprimir</button></div><header><h1>RASTREADOC</h1><p>Reporte de documentos actuales — ${escapeHtml(filters)}</p><p>Fechas y horas de la Ciudad de México.</p><strong>${filteredReportDocuments.length.toLocaleString("es-MX")} documentos</strong></header><table><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th><th>Quién recibe</th><th>Firma</th></tr></thead><tbody>${rows || '<tr><td colspan="14">No hay documentos para mostrar.</td></tr>'}</tbody></table>${autoPrint ? '<script>window.onload=()=>window.print()</script>' : ""}</body></html>`);
     popup.document.close();
@@ -1757,20 +1796,21 @@ export default function HomePage({ initialView = "panel" } = {}) {
   }, [documents]);
 
   const { overdueSentDocuments, overdueRejectedDocuments, priorityDocuments, priorityTotal } = useMemo(() => {
-    const sent = [], rejected = [], ready = [];
+    const sent = [], rejected = [], ready = [], soon = [];
     for (const item of documents) {
       if (item.status === "EN_OFICINA") {
         if (activeView === "panel") ready.push(item);
         continue;
       }
-      const category = overdueCategory(item, currentTime);
+      if (item.due?.state === "SOON") soon.push(item);
+      const category = item.due?.category;
       if (category === "SENT_OVERDUE") sent.push(item);
       if (category === "REJECTED_OVERDUE") rejected.push(item);
     }
-    const queue = activeView !== "panel" ? [] : sent.length || rejected.length ? sent.concat(rejected) : ready;
+    const queue = activeView !== "panel" ? [] : sent.length || rejected.length ? sent.concat(rejected) : soon.length ? soon : ready;
     const oldest = [];
     for (const item of queue) {
-      const date = Date.parse(item.last_movement_at) || Infinity;
+      const date = item.due?.left ?? (Date.parse(item.last_movement_at) || Infinity);
       const index = oldest.findIndex(entry => date < entry.date);
       if (index >= 0) oldest.splice(index, 0, { item, date });
       else if (oldest.length < 5) oldest.push({ item, date });
@@ -1778,7 +1818,8 @@ export default function HomePage({ initialView = "panel" } = {}) {
     }
     return { overdueSentDocuments: sent, overdueRejectedDocuments: rejected,
       priorityDocuments: oldest.map(entry => entry.item), priorityTotal: queue.length };
-  }, [documents, currentTime, activeView]);
+  }, [documents, activeView]);
+  const upcoming = priorityDocuments[0]?.due?.state === "SOON";
   const overdueCount = overdueSentDocuments.length + overdueRejectedDocuments.length;
 
   if (!isSupabaseConfigured) {
@@ -1877,7 +1918,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
       && (!reportAgency || movement.documents?.agencies?.name === reportAgency)
       && (!reportLawyer || movement.documents?.lawyer_id === reportLawyer)
       && (!reportAuxiliary || movement.documents?.auxiliary_id === reportAuxiliary)
-      && (!reportAlert || overdueCategory(movement.documents, currentTime) === reportAlert)
+      && (!reportAlert || movement.documents.due?.category === reportAlert || movement.documents.due?.state === reportAlert)
       && (!reportCase.trim() || caseNumber.toLocaleLowerCase("es-MX").includes(reportCase.trim().toLocaleLowerCase("es-MX")));
   });
   const filteredReportDocuments = sortByElapsedTime(matchingReportDocuments, reportDaySort, (movement) => movement.occurred_at, currentTime);
@@ -1949,23 +1990,36 @@ export default function HomePage({ initialView = "panel" } = {}) {
         {selectedQrIds.length > 0 && <span>Quita la selección de QR para actualizar.</span>}
       </div>}
       {activeView === "panel" && <section className="dashboard-view">
+        <section className="due-board" aria-label="Plazos de seguimiento">
+          <div><h2>Vencimientos</h2><p>Aviso desde 3 días antes · Abre un grupo para filtrar por abogado o auxiliar.</p></div>
+          {["ON_TIME","SOON","LATE","UNSET"].map(state => {
+            const count = documents.filter(item => item.due?.state === state).length;
+            if (state === "UNSET" && !count) return null;
+            return <button key={state} data-due={state} onClick={() => {
+              clearReportFilters();
+              setReportAdvancedOpen(true);
+              setReportAlert(state);
+              setActiveView("reportes");
+            }}><span>{deadlineLabels[state]}</span><strong>{count}</strong></button>;
+          })}
+        </section>
         <div className="day-grid">
           <section className="day-list" aria-label="Seguimiento de documentos">
             <header>
-              <h2>{overdueCount ? "Seguimiento vencido" : "Próximos envíos"}</h2>
-              <p>{overdueCount ? "Ordenados por tiempo en el estatus actual." : "Sin seguimientos vencidos."}</p>
+              <h2>{overdueCount ? "Seguimiento vencido" : upcoming ? "Por vencer" : "Próximos envíos"}</h2>
+              <p>{overdueCount ? "Mayor retraso primero." : upcoming ? "Ordenados por días restantes." : "Sin seguimientos vencidos."}</p>
             </header>
             {priorityDocuments.map(item => {
               const days = elapsedDays(item.last_movement_at, currentTime);
               return <button key={item.id} className="day-row" onClick={() => openCasePreview(item.case_files.number)}>
                 <span><strong>Exp. {item.case_files.number}</strong><small>{formatDocumentName(item)}</small></span>
                 <span><b>{formatStatus(item.status)}</b><small>{item.agencies.name}</small></span>
-                <span className={overdueCount ? "day-late" : ""}>{!Number.isFinite(days) ? "Sin fecha" : days === 0 ? "Hoy" : days === 1 ? "1 día" : days + " días"}</span>
+                <span className={overdueCount ? "day-late" : ""}>{item.due ? <DeadlineBadge item={item}/> : !Number.isFinite(days) ? "Sin fecha" : days === 0 ? "Hoy" : days === 1 ? "1 día" : days + " días"}</span>
                 <span aria-hidden="true">›</span>
               </button>;
             })}
             {!priorityDocuments.length && <p className="day-empty">No hay documentos pendientes de envío.</p>}
-            {priorityTotal > priorityDocuments.length && <footer>Se muestran los 5 más antiguos de {priorityTotal}. {overdueCount ? "Abre los reportes de vencidos para ver el resto." : "Selecciona Listos para enviar para ver el resto."}</footer>}
+            {priorityTotal > priorityDocuments.length && <footer>Se muestran 5 de {priorityTotal}. {upcoming ? "Abre Por vencer para consultar el resto." : overdueCount ? "Abre los reportes de vencidos para ver el resto." : "Selecciona Listos para enviar para ver el resto."}</footer>}
           </section>
           {canOperate && <section className="day-actions" aria-label="Acciones principales">
             <h2>Acciones rápidas</h2>
@@ -2176,7 +2230,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           <div className="documents-list">
             {filteredDocuments.map((document) => (
               <article className="document-row" data-status={document.status} key={document.id}>
-                <div className="document-row-main">{document.status === "EN_OFICINA" && <label className="qr-select"><input type="checkbox" checked={selectedQrIds.includes(document.id)} onChange={() => toggleQrSelection(document.id)} /> QR</label>}<div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong>{matchDetails.has(document.id) && <span className="search-match">{matchDetails.get(document.id)}</span>}<span>{document.agencies.name} — {formatStatus(document.status)}</span>{["EN_OFICINA", "RECHAZADO", "ENVIADO", "REENVIADO"].includes(document.status) && <span className="time-outside">{statusTimeLabel(document.status)}: {formatTimeOutside(document.last_movement_at, currentTime)}</span>}</div></div>
+                <div className="document-row-main">{document.status === "EN_OFICINA" && <label className="qr-select"><input type="checkbox" checked={selectedQrIds.includes(document.id)} onChange={() => toggleQrSelection(document.id)} /> QR</label>}<div><strong>{document.case_files.number} · {formatDocumentName(document)}</strong><DeadlineBadge item={document}/>{matchDetails.has(document.id) && <span className="search-match">{matchDetails.get(document.id)}</span>}<span>{document.agencies.name} — {formatStatus(document.status)}</span>{["EN_OFICINA", "RECHAZADO", "ENVIADO", "REENVIADO"].includes(document.status) && <span className="time-outside">{statusTimeLabel(document.status)}: {formatTimeOutside(document.last_movement_at, currentTime)}</span>}</div></div>
                 <div className="row-actions"><button onClick={() => openCasePreview(document.case_files.number)}><Icon name="document" />Ver expediente</button>{canOperate && document.status === "RECHAZADO" && <button onClick={() => markRejectedDocumentReady(document)} disabled={documentSaveBlocked}>Listo para enviar</button>}{canOperate && document.status !== "RECHAZADO" && <button onClick={() => prepareSend(document)}><Icon name="send" />Registrar envío</button>}{canManageAll && <button className="secondary" onClick={() => prepareCorrection(document)}><Icon name="edit" />Editar</button>}<button className="secondary" onClick={() => showHistory(document)} disabled={busy}><Icon name="history" />Historial</button><button className="secondary" onClick={() => showQr(document)}><Icon name="qr" />Ver QR</button>{canManageAll && <button className="archive-button" onClick={() => archiveDocument(document)}><Icon name="archive" />Archivar</button>}</div>
               </article>
             ))}
@@ -2188,7 +2242,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
         {reportRangeError && <p role="alert" className="notice error">{reportRangeError}</p>}
-        {!reportRangeError && <ReportSummary rows={filteredReportDocuments} currentTime={currentTime}
+        {!reportRangeError && <ReportSummary rows={filteredReportDocuments}
           onAgency={name => { setReportAdvancedOpen(true); setReportAgency(current => current === name ? "" : name); }}
           alert={reportAlert} onAlert={value => { setReportAdvancedOpen(true); setReportAlert(value); }} />}
         <div className="report-filters report-primary-filters">
@@ -2201,7 +2255,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         <details className="report-advanced-filters" open={reportAdvancedOpen} onToggle={(event) => setReportAdvancedOpen(event.currentTarget.open)}>
           <summary><span>Más filtros{activeAdvancedReportFilterCount > 0 && <span className="report-filter-count">{activeAdvancedReportFilterCount} activos</span>}</span><small>Seguimiento, tipo, dependencia, abogado, auxiliar y orden.</small></summary>
           <div className="report-filters report-secondary-filters">
-          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option><option value="SENT_OVERDUE">Enviados vencidos</option><option value="REJECTED_OVERDUE">Rechazados vencidos</option></select></label>
+          <label>Seguimiento<select value={reportAlert} onChange={(event) => setReportAlert(event.target.value)}><option value="">Todos los documentos</option>{Object.entries(deadlineLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label>Tipo de documento<select value={reportType} onChange={(event) => setReportType(event.target.value)}><option value="">Todos</option>{availableDocumentTypes.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Dependencia<select value={reportAgency} onChange={(event) => setReportAgency(event.target.value)}><option value="">Todas</option>{reportAgencyNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           <label>Abogado<select value={reportLawyer} onChange={(event) => setReportLawyer(event.target.value)}><option value="">Todos</option>{lawyers.map((lawyer) => <option key={lawyer.id} value={lawyer.id}>{lawyer.name}</option>)}</select></label>
@@ -2212,13 +2266,14 @@ export default function HomePage({ initialView = "panel" } = {}) {
         {hasActiveReportFilters && <button type="button" className="secondary report-clear-filters" onClick={clearReportFilters}>Limpiar filtros</button>}
         <p className="report-table-hint">Desplázate horizontalmente para ver todas las columnas.</p>
         <div className="report-table-wrap" role="region" aria-label="Tabla de reportes" tabIndex={0}><table className="report-table"><thead><tr><th>Último movimiento</th><th>Días en estatus</th><th>Expediente</th><th>Auxiliar</th><th>Documento</th><th>Folio forma</th><th>Municipio</th><th>No. de Exp. Catastral</th><th>Abogado</th><th>Dependencia</th><th>Estatus actual</th><th>Número de boleta</th></tr></thead><tbody>
-          {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong>{overdueCategory(movement.documents, currentTime) && <small className="case-late">Vencido</small>}</td><td><button className="report-case-link" onClick={() => openCasePreview(movement.documents.case_files.number)}>{movement.documents.case_files.number}</button></td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
+          {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong><DeadlineBadge item={movement.documents}/></td><td><button className="report-case-link" onClick={() => openCasePreview(movement.documents.case_files.number)}>{movement.documents.case_files.number}</button></td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
           {filteredReportDocuments.length === 0 && <tr><td colSpan="12">{reportRangeError ? "Revisa el rango de fechas." : "No hay documentos que coincidan con estos filtros."}</td></tr>}
         </tbody></table></div>
       </section>}
 
       {activeView === "catalogos" && <section className="catalogs-section standalone">
         <div className="catalogs-heading"><div><h2>Datos de captura</h2><p>Administra tipos, dependencias, abogados, auxiliares y municipios desde un solo lugar.</p></div></div>
+        {canManageAll && <DeadlineSettings agencies={agencies} setAgencies={setAgencies}/>}
         <div className="catalogs-grid">
           <form className="catalog-card" onSubmit={(event) => addCatalogItem(event, "document_types", newDocumentTypeName, setNewDocumentTypeName, setDocumentTypes, "Tipo de documento")}>
             <h3>Tipos de documento</h3>
@@ -2288,7 +2343,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           <section ref={caseModalRef} className="case-modal" tabIndex={-1}>
             <button className="modal-close" onClick={() => setCasePreview(null)} aria-label="Cerrar">×</button>
             <h2>{casePreview}</h2>
-            <CaseContents documents={casePreviewDocuments} currentTime={currentTime}>
+            <CaseContents documents={casePreviewDocuments}>
               {(visibleDocuments, view) => <>
             {view === "all" &&
             <div className="case-summary-grid" aria-label="Resumen del expediente">
@@ -2303,7 +2358,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
               {visibleDocuments.map((document) => (
                 <article key={document.id} className="case-document-card">
                   <div>
-                    {overdueCategory(document, currentTime) && <b className="case-late">Seguimiento vencido</b>}
+                    <DeadlineBadge item={document}/>
                     <strong>{formatDocumentName(document)}</strong>
                     <small>{document.agencies.name}</small>
                     {document.lawyers?.name && <small>Abogado · {document.lawyers.name}</small>}

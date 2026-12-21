@@ -93,6 +93,7 @@ class DatabaseOperations(unittest.TestCase):
         cls.run_sql(SECURITY_MIGRATION.read_text())
         cls.run_sql(SECURITY_MIGRATION.read_text())
         cls.run_sql(schema)
+        cls.run_sql((REPOSITORY / "supabase/migrations/20261221_agency_deadlines.sql").read_text())
         cls.run_sql(f"""
           insert into auth.users values ('{ACTOR}'), ('{OTHER_ACTOR}'), ('{OUTSIDER}');
           insert into public.profiles(id,username,role) values ('{ACTOR}','local-admin','admin'), ('{OTHER_ACTOR}','local-operator','empleado');
@@ -130,6 +131,18 @@ class DatabaseOperations(unittest.TestCase):
     def setUp(self):
         self.run_sql(f"update public.profiles set role='admin' where id='{ACTOR}';")
         self.run_sql(f"insert into public.profiles(id,username,role) values ('{OTHER_ACTOR}','local-operator','empleado') on conflict(id) do update set role='empleado';")
+
+    def test_agency_deadlines(self):
+        update = f"update public.agencies set sent_days=12,rejected_days=3 where id='{AGENCY}' returning sent_days"
+        self.assertEqual(self.run_sql(update, actor=OTHER_ACTOR), '')
+        self.run_sql("insert into public.agencies(name,sent_days) values ('LIMIT',8)", actor=OTHER_ACTOR, error="42501")
+        self.run_sql("update public.agencies set name='OTHER'", actor=ACTOR, error="42501")
+        self.run_sql("update public.agencies set sent_days=0", actor=ACTOR, error="23514")
+        try:
+            self.assertEqual(self.run_sql(update, actor=ACTOR), '12')
+            self.assertEqual(self.run_sql(f"select rejected_days from public.agencies where id='{AGENCY}'", actor=OTHER_ACTOR), '3')
+        finally:
+            self.run_sql(f"update public.agencies set sent_days=null,rejected_days=null where id='{AGENCY}'")
 
     def new_document(self, document_type=CERTIFICATE):
         identifier = str(uuid.uuid4())

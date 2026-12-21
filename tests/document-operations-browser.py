@@ -12,7 +12,7 @@ stops only the process group that it created. It never uses a real database.
 import base64
 import copy
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import http.client
 from io import BytesIO, StringIO
 import json
@@ -172,6 +172,12 @@ class SupabaseFixture:
             return
         if parsed.path.startswith("/rest/v1/"):
             table = parsed.path.split("/")[-1]
+            if table == "agencies" and request.method == "PATCH" and self.scenario == "deadlines":
+                assert parse_qs(parsed.query)["id"] == ["eq." + AGENCY_ID]
+                assert request.post_data_json == {"sent_days": 10, "rejected_days": 4}
+                self.rows["agencies"][0].update(request.post_data_json)
+                self.fulfill(route, {"id": AGENCY_ID})
+                return
             if table == "case_files" and request.method == "POST" and self.scenario.startswith("case_"):
                 data = copy.deepcopy(request.post_data_json)
                 self.case_creations.append(data)
@@ -535,6 +541,46 @@ class BrowserOperations(unittest.TestCase):
             document['case_files']={'number':case}
             fixture.extra_documents.append(document)
         fixture.rows['agencies'].append({'id':'55555555-5555-4555-8555-000000000002','name':'TESORERÍA MUNICIPAL'})
+
+    def test_deadline_trial_only_until_refresh(self):
+        def configure(fixture):
+            fixture.document.update(status="ENVIADO", last_movement_at=(datetime.now(timezone.utc)-timedelta(days=12,minutes=5)).isoformat())
+        page, fixture = self.open_app("normal",configure=configure)
+        board = page.locator(".due-board")
+        expect(board.locator("strong")).to_have_text(["1","0","0"])
+        self.visual_navigate(page,"Catálogos")
+        page.locator(".due-settings summary").click()
+        page.get_by_label("Envíos y reingresos").fill("12")
+        page.get_by_role("button",name="Probar",exact=True).click()
+        self.visual_navigate(page,"Panel")
+        expect(page.locator(".day-row .due-tag")).to_have_text("Vence hoy")
+        page.get_by_role("button", name="Actualizar datos").click()
+        expect(board.locator("strong")).to_have_text(["1","0","0"])
+        self.assertEqual(fixture.operations, [])
+
+    def test_deadlines_settings_and_follow_up(self):
+        def configure(fixture):
+            fixture.document.update(status="ENVIADO", last_movement_at=(datetime.now(timezone.utc)-timedelta(days=28,minutes=5)).isoformat())
+            fixture.rows["agencies"][0].update(sent_days=None,rejected_days=None)
+        page, fixture = self.open_app("deadlines",configure=configure,context_options={"viewport":{"width":390,"height":844}})
+        board = page.locator(".due-board")
+        expect(board.locator("strong")).to_have_text(["0","1","0"])
+        board.get_by_text("Por vencer").click()
+        expect(page.get_by_role("combobox",name="Seguimiento",exact=True)).to_have_value("SOON")
+        page.get_by_role("combobox",name="Abogado",exact=True).select_option(LAWYER_ID)
+        page.get_by_role("combobox",name="Auxiliar",exact=True).select_option(AUXILIARY_ID)
+        expect(page.locator(".report-table .due-tag")).to_have_text("Vence en 2 días")
+        self.visual_navigate(page,"Catálogos")
+        page.locator(".due-settings summary").click()
+        page.get_by_label("Envíos y reingresos").fill("10")
+        page.get_by_label("Rechazos",exact=True).fill("4")
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),391)
+        page.locator(".due-settings button").click()
+        expect(page.locator(".due-settings")).to_contain_text("Plazos guardados")
+        self.visual_navigate(page,"Panel")
+        expect(board.locator("strong")).to_have_text(["0","0","1"])
+        expect(page.locator(".day-row .due-tag")).to_have_text("18 días de retraso")
+        self.assertEqual(fixture.operations, [])
 
     def test_panel_priorities_open_case_and_filter_by_status(self):
         page, fixture = self.open_app("normal", configure=self.overdue_notice_fixture)
@@ -1087,7 +1133,7 @@ class BrowserOperations(unittest.TestCase):
         expect(dialog.locator(".case-document-card")).to_have_count(2)
         dialog.get_by_role("button", name="Pendientes 1").click()
         expect(dialog.locator(".case-document-card")).to_have_count(1)
-        expect(dialog.locator(".case-late")).to_be_visible()
+        expect(dialog.locator('.due-tag[data-due="LATE"]')).to_contain_text("de retraso")
         dialog.get_by_role("button", name="Movimientos").click()
         events = dialog.locator(".case-timeline li")
         expect(events).to_have_count(2)
@@ -1343,7 +1389,7 @@ class BrowserOperations(unittest.TestCase):
         self.assertEqual(download.suggested_filename, "reporte-rastreadoc-2026-11-11.csv")
         records = list(csv.reader(StringIO(Path(download.path()).read_text(encoding="utf-8-sig"))))
         self.assertEqual(len(records), 2)
-        self.assertEqual(len(records[1]), 14)
+        self.assertEqual(len(records[1]), 15)
         self.assertEqual(records[1][2], "FECHA-A")
         self.assertRegex(records[1][0], r"11/11/2026.*23:30:00")
         with page.expect_popup() as viewed:

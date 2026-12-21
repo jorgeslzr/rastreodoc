@@ -498,3 +498,28 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
  .report-counts strong { font-size:22px; }
  .agency-line { font-size:13px; gap:8px; padding-inline:0; }
 }
+
+.due-board,.due-settings { margin:0 0 22px; border:1px solid var(--line); border-radius:16px; padding:18px; background:var(--white); }
+.due-board { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.due-board > div { flex:2 1 260px; }
+.due-board h2 { font-size:20px; margin:0; }
+.due-board p,.due-settings p { margin:6px 0 0; font-size:13px; color:var(--muted); line-height:1.5; }
+[data-due="ON_TIME"] { --tone:#146040; --tint:#e5f5ed; }
+[data-due="SOON"] { --tone:#764800; --tint:#fff2bf; }
+[data-due="LATE"] { --tone:#982d23; --tint:#ffebe6; }
+[data-due="UNSET"] { --tone:#494a50; --tint:#efefef; }
+.due-board button,.workspace-app small.due-tag { background:var(--tint); color:var(--tone); }
+.due-board button { flex:1 1 124px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:14px; padding:14px; }
+.due-board button:hover { box-shadow:inset 0 0 0 2px var(--tone); }
+.due-board strong { font-size:22px; }
+.workspace-app small.due-tag { display:block; width:fit-content; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:650; margin:5px 0; }
+.due-settings summary { cursor:pointer; font-weight:700; }
+.due-settings form { display:grid; grid-template-columns:2fr 1fr 1fr auto; gap:12px; align-items:end; border-top:1px solid var(--line); margin-top:16px; padding-top:12px; }
+.due-settings form strong { overflow-wrap:anywhere; align-self:center; }
+.due-settings form label { margin:0; min-width:0; }
+@media(max-width:760px){
+ .due-settings form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .due-settings strong,.due-settings button { grid-column:1/-1; }
+ .due-board > div { flex-basis:100%; }
+ .due-board button { flex-basis:108px; padding:10px 8px; font-size:12px; }
+}
