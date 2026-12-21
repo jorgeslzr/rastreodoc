@@ -578,3 +578,25 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
  .time-row span:first-child,.time-row span:nth-child(2) { grid-column:1/-1; }
  .cycle-list .team-doc { padding:12px; }
 }
+
+.activity-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); gap:12px; margin-top:20px; }
+.activity-filters label { min-width:0; margin:0; }
+.activity-tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:16px 0 22px; }
+.activity-entry { border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.activity-entry summary { display:grid; grid-template-columns:1fr 1fr 1.5fr 18px; align-items:center; padding:16px 12px; gap:12px; cursor:pointer; font-size:14px; }
+.activity-entry summary::-webkit-details-marker { display:none; }
+.activity-entry summary:hover,.activity-entry[open] { background:var(--surface-muted); }
+.activity-entry[open] summary span:last-child { transform:rotate(180deg); }
+.activity-entry small { display:block; color:var(--muted); margin-top:5px; font-size:13px; }
+.activity-action { width:fit-content; padding:6px 10px; border-radius:8px; color:#634913; background:#f6edd6; font-weight:650; }
+.activity-action[data-status="AUTORIZADO"] { color:#146040; background:#e5f5ed; }
+.activity-action[data-status="RECHAZADO"] { color:#982d23; background:#ffebe6; }
+.activity-entry dl { display:flex; flex-wrap:wrap; padding:0 12px 18px; margin:0; gap:18px; }
+.activity-entry dt { font-size:12px; color:var(--muted); }
+.activity-entry dd { margin:4px 0 0; font-size:14px; white-space:pre-wrap; }
+@media(max-width:740px) {
+ .activity-entry summary { grid-template-columns:1fr 18px; gap:8px; }
+ .activity-entry summary span:last-child { grid-area:1/2; }
+ .activity-entry summary span { grid-column:1; min-width:0; }
+ .activity-tools button { flex:1 1 auto; }
+}

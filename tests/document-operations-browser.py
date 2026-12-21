@@ -1227,6 +1227,45 @@ class BrowserOperations(unittest.TestCase):
             {'id': '33333333-3333-4333-8333-000000000004', 'number': 'FECHA-D'},
         ])
 
+    def test_activity_report(self):
+        def configure(f):
+            doc=copy.deepcopy(f.document)
+            doc["archived_at"]="2026-12-10T11:00:00Z"
+            f.movements=[dict(id=i,document_id=DOC_ID,documents=doc,created_by=USER_ID if i else None,
+                occurred_at="2026-12-03T05:00:00Z",status="RECHAZADO",receipt_number="B-789",
+                rejection_reason="Falta firma",notes="=2+2") for i in range(27,-1,-1)]
+        page,f=self.open_app("normal",configure=configure)
+        self.visual_navigate(page,"Reportes")
+        page.get_by_role("button",name="Bitácora",exact=True).click()
+        panel=page.locator(".activity")
+        entries=panel.locator(".activity-entry")
+        expect(entries).to_have_count(25)
+        panel.get_by_text("Siguiente",exact=True).click()
+        expect(entries).to_have_count(3)
+        expect(entries.last).to_contain_text("Sin autor registrado")
+        panel.get_by_role("combobox",name="Usuario").select_option(USER_ID)
+        panel.get_by_role("combobox",name="Acción").select_option("RECHAZADO")
+        panel.get_by_label("Hasta").fill("2026-12-02")
+        panel.get_by_label("Expediente o boleta").fill("b-789")
+        expect(panel).to_contain_text("27 movimientos")
+        entries.first.locator("summary").click()
+        expect(entries.first).to_contain_text("Archivado")
+        expect(entries.first.locator("dl")).to_contain_text("Falta firma")
+        with page.expect_download() as download:
+            panel.get_by_text("Descargar CSV").click()
+        records=list(csv.reader(StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
+        self.assertEqual(len(records),28)
+        self.assertEqual(records[1][2:5],["prueba","Rechazo","TEST-001"])
+        self.assertEqual(records[1][-2],"'=2+2")
+        page.set_viewport_size({"width":320,"height":740})
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),321)
+        panel.get_by_label("Desde").fill("2026-12-03")
+        expect(panel.get_by_role("alert")).to_be_visible()
+        expect(panel.get_by_text("Descargar CSV")).to_be_disabled()
+        panel.get_by_text("Limpiar filtros").click()
+        expect(panel).to_contain_text("28 movimientos")
+        self.assertEqual(f.operations,[])
+
     def test_productivity(self):
         def configure(f):
             f.document.update(status="AUTORIZADO")
@@ -1265,6 +1304,7 @@ class BrowserOperations(unittest.TestCase):
                 page,_=self.open_app("normal",configure=configure)
                 self.visual_navigate(page,"Reportes")
                 expect(page.get_by_role("button",name="Productividad",exact=True)).to_have_count(int(role=="supervisor"))
+                expect(page.get_by_role("button",name="Bitácora",exact=True)).to_have_count(int(role=="supervisor"))
 
     def test_agency_times_by_return_date(self):
         def configure(f):

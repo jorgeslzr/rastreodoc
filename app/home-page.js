@@ -1,5 +1,6 @@
 "use client";
 
+import { actions, activityEntries, filterActivity } from "@/lib/activity.mjs";
 import { activityIndex, metrics, productivity } from "@/lib/productivity.mjs";
 import { deadline, defaultSent, labels as deadlineLabels } from "@/lib/deadlines.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -312,15 +313,95 @@ function normalizeScannedToken(value) {
   return tokenPart.trim();
 }
 
+const blankActivity = { actor:"", action:"", start:"", end:"", query:"" };
+
+function ActivityReport({profiles}) {
+  const [events,setEvents] = useState(null);
+  const [attempt,setAttempt] = useState(0);
+  const [filters,setFilters] = useState(blankActivity);
+  const [page,setPage] = useState(0);
+  const top = useRef(null);
+  useEffect(()=>{
+    const controller = new AbortController();
+    loadCompleteData([signal => fetchAllPages((from,to)=>supabase.from("movements")
+      .select("id,document_id,created_by,occurred_at,status,receipt_number,rejection_reason,notes,documents!inner(created_at,archived_at,label,case_files(number),document_types(name),agencies(name))")
+      .order("occurred_at",{ascending:false}).order("id",{ascending:false}).range(from,to),signal)
+    ],{signal:controller.signal}).then(([data])=>{
+      if (!controller.signal.aborted) setEvents(data);
+    }).catch(()=>{ if (!controller.signal.aborted) setEvents(false); });
+    return ()=>controller.abort();
+  },[attempt]);
+  const entries = useMemo(()=>activityEntries(events || [],profiles),[events,profiles]);
+  const people = useMemo(()=>{
+    const names = new Map(profiles.map(p=>[p.id,p.username]));
+    for (const row of entries) names.set(row.actor,row.user);
+    return [...names].sort((a,b)=>a[1].localeCompare(b[1],"es"));
+  },[entries,profiles]);
+  const error = reportDateRangeError(filters.start,filters.end);
+  const rows = useMemo(()=>filterActivity(entries,filters),[entries,filters]);
+  const size = 25;
+  function change(key) {
+    return { value:filters[key], onChange:e=>{ setFilters({...filters,[key]:e.target.value}); setPage(0); } };
+  }
+  function refresh() {
+    setEvents(null);
+    setPage(0);
+    setAttempt(n=>n+1);
+  }
+  function download() {
+    const lines = [["Movimiento","Fecha y hora CDMX","Usuario","Acción","Expediente","Documento actual","Dependencia","Boleta","Motivo","Observaciones","Archivado actualmente"],
+      ...rows.map(r=>[r.id,formatOfficeDateTime(r.occurred_at),r.user,actions[r.action] || r.action,r.number,r.title,r.agency,
+        r.receipt_number || "",r.rejection_reason || "",r.notes || "",r.documents.archived_at?"Sí":"No"])];
+    downloadCsv(lines,"bitacora-"+officeDateKey(Date.now())+".csv");
+  }
+  return <section className="team-report activity" aria-label="Bitácora por usuario">
+    <h2>Bitácora de actividad por usuario</h2>
+    <p>Altas y cambios de estado registrados, incluidos los documentos archivados. Horario de Ciudad de México. Se muestran los nombres actuales de usuarios y documentos.</p>
+    <div className="activity-filters">
+      <label>Usuario<select {...change("actor")}><option value="">Todos los usuarios</option>{people.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+      <label>Acción<select {...change("action")}><option value="">Todas las acciones</option>{Object.entries(actions).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label>Desde<input type="date" {...change("start")}/></label>
+      <label>Hasta<input type="date" {...change("end")}/></label>
+      <label>Expediente o boleta<input type="search" placeholder="Buscar número" {...change("query")}/></label>
+    </div>
+    <div className="activity-tools">
+      <button className="secondary" onClick={()=>{setFilters(blankActivity);setPage(0);}}>Limpiar filtros</button>
+      <button className="secondary" disabled={events===null} onClick={refresh}>{events===false?"Reintentar":"Actualizar bitácora"}</button>
+      <button onClick={download} disabled={!rows.length || Boolean(error)}>Descargar CSV</button>
+    </div>
+    {error ? <p role="alert">{error}</p> : events===null ? <p role="status">Consultando movimientos…</p> : events===false ?
+      <p role="alert">No se pudo consultar el historial completo. Vuelve a intentarlo.</p> :
+      !rows.length ? <p className="empty-state">No hay movimientos con estos filtros.</p> : <>
+      <p ref={top} tabIndex={-1} aria-live="polite">Mostrando {page*size+1}–{Math.min(rows.length,(page+1)*size)} de <b>{rows.length} {rows.length===1?"movimiento":"movimientos"}</b> · Más recientes primero</p>
+      {rows.slice(page*size,(page+1)*size).map(r=><details key={r.id} className="activity-entry">
+        <summary>
+          <span><strong>{r.user}</strong><small>{formatOfficeDateTime(r.occurred_at)}</small></span>
+          <span className="activity-action" data-status={r.status}>{actions[r.action] || r.action}</span>
+          <span><strong>Exp. {r.number || "—"}</strong>{r.documents.archived_at && " · Archivado"}<small>{r.title}</small></span>
+          <span aria-hidden="true">⌄</span>
+        </summary>
+        <dl>{[["Movimiento",r.id],["Dependencia",r.agency],["Boleta",r.receipt_number],["Motivo de rechazo",r.rejection_reason],["Observaciones",r.notes]].map(([label,value])=>
+          <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}</dl>
+      </details>)}
+      {rows.length>size && <div className="activity-tools">
+        <button disabled={!page} onClick={()=>{setPage(page-1);top.current.focus();}}>Anterior</button>
+        <span>{page+1} / {Math.ceil(rows.length/size)}</span>
+        <button disabled={(page+1)*size>=rows.length} onClick={()=>{setPage(page+1);top.current.focus();}}>Siguiente</button>
+      </div>}
+    </>}
+  </section>;
+}
+
 function ReportViews({ children, allowed, ...props }) {
   const [view, setView] = useState("docs");
   return <>
     <div className="team-switch report-views" role="group" aria-label="Vista del reporte">
       <button aria-pressed={view==="docs"} onClick={() => setView("docs")}>Documentos</button>
       {allowed && <button aria-pressed={view==="team"} onClick={() => setView("team")}>Productividad</button>}
+      {allowed && <button aria-pressed={view==="activity"} onClick={()=>setView("activity")}>Bitácora</button>}
       <button aria-pressed={view==="times"} onClick={() => setView("times")}>Tiempos de respuesta</button>
     </div>
-    {view==="times" ? <AgencyTimes {...props}/> : allowed && view==="team" ? <TeamReport {...props}/> : children}
+    {allowed && view==="activity" ? <ActivityReport profiles={props.profiles}/> : view==="times" ? <AgencyTimes {...props}/> : allowed && view==="team" ? <TeamReport {...props}/> : children}
   </>;
 }
 
@@ -2410,7 +2491,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         )}
       </section>}
       {activeView === "reportes" && <section className="reports-section">
-        <ReportViews allowed={canManageAll} documents={documents} lawyers={lawyers} auxiliaries={auxiliaries} openCase={openCasePreview}>
+        <ReportViews allowed={canManageAll} profiles={profiles} documents={documents} lawyers={lawyers} auxiliaries={auxiliaries} openCase={openCasePreview}>
         <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Seguimiento de documentos</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
