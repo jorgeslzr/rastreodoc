@@ -262,8 +262,8 @@ class SupabaseFixture:
                 if query.get("receipt_number") == ["not.is.null"]:
                     rows = [row for row in rows if row.get("receipt_number") is not None]
                 if "document_id" in query:
-                    identifier = query["document_id"][0].removeprefix("eq.")
-                    rows = [row for row in rows if row.get("document_id", row.get("documents", {}).get("id")) == identifier]
+                    identifiers = query["document_id"][0].removeprefix("eq.").removeprefix("in.(").removesuffix(")").split(",")
+                    rows = [row for row in rows if row.get("document_id", row.get("documents", {}).get("id")) in identifiers]
             else:
                 rows = copy.deepcopy(self.rows.get(table, []))
                 if table == "profiles" and "id" in query:
@@ -536,6 +536,18 @@ class BrowserOperations(unittest.TestCase):
             fixture.extra_documents.append(document)
         fixture.rows['agencies'].append({'id':'55555555-5555-4555-8555-000000000002','name':'TESORERÍA MUNICIPAL'})
 
+    def test_panel_priorities_open_case_and_filter_by_status(self):
+        page, fixture = self.open_app("normal", configure=self.overdue_notice_fixture)
+        rows = page.locator(".day-row")
+        expect(rows).to_have_count(3)
+        row = rows.filter(has_text="VENCIDO-REGISTRO")
+        row.click()
+        expect(page.get_by_role("dialog", name="Expediente VENCIDO-REGISTRO")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator(".day-summary button").filter(has_text="Rechazados").click()
+        expect(page.locator(".document-row")).to_have_count(1)
+        expect(page.locator(".document-row")).to_contain_text("VENCIDO-RECHAZADO")
+
     def test_overdue_notice_is_first_compact_and_preserves_both_report_links_across_sizes(self):
         for name,width,height in [('desktop',1774,1000),('laptop',1280,720),('tablet',768,1024),('phone',320,740)]:
             with self.subTest(device=name):
@@ -771,8 +783,13 @@ class BrowserOperations(unittest.TestCase):
                 def profile(fixture):
                     fixture.rows["profiles"][0]["role"] = role
                 page, _ = self.open_app("normal", configure=profile)
-                for navigation in ["Menú principal", "Accesos de sección"]:
-                    expect(page.get_by_role("navigation", name=navigation).get_by_role("button")).to_have_text(expected)
+                expect(page.get_by_role("navigation", name="Menú principal").get_by_role("button")).to_have_text(expected)
+                expect(page.locator(".section-menu")).to_have_count(0)
+                actions = page.locator(".day-actions button")
+                if role == "consulta":
+                    expect(actions).to_have_count(0)
+                else:
+                    expect(actions).to_have_text(["Nuevo expediente", "Escanear", "Capturar boletas"])
 
     def test_identity_login_uses_new_logo_and_keeps_light_work_surface_and_gold_button_contrast(self):
         page, _ = self.open_login('normal')
@@ -842,13 +859,11 @@ class BrowserOperations(unittest.TestCase):
         page, fixture = self.open_app("normal")
         initial_reads = len(fixture.reads)
         search = page.get_by_label("Buscar documentos", exact=True)
-        expect(search).to_be_disabled()
-        self.visual_navigate(page, "Buscar")
         expect(search).to_be_enabled()
         search.fill("NO-HAY")
         expect(page.get_by_text("No hay documentos que coincidan con la búsqueda.", exact=True)).to_be_visible()
         self.visual_navigate(page, "Reportes")
-        expect(search).to_be_disabled()
+        expect(search).to_be_enabled()
         self.visual_navigate(page, "Buscar")
         expect(search).to_have_value("NO-HAY")
         search.fill("")
@@ -872,7 +887,7 @@ class BrowserOperations(unittest.TestCase):
         self.start_data_load(page)
         expect(page.get_by_role("heading", name="Cargando información…", exact=True)).to_be_visible()
         expect(page.get_by_role("navigation", name="Menú principal")).not_to_be_visible()
-        expect(page.locator(".dashboard-cards, .reports-section, .case-panel")).to_have_count(0)
+        expect(page.locator(".day-summary, .reports-section, .case-panel")).to_have_count(0)
         self.assertEqual(fixture.creations, [])
         self.assertEqual(fixture.operations, [])
         deadline = time.monotonic() + 5
@@ -892,7 +907,7 @@ class BrowserOperations(unittest.TestCase):
                 # those real retries, without disabling production behavior.
                 expect(panel.get_by_role("alert")).to_have_text("No se pudo cargar la información completa. Revisa tu conexión y pulsa Reintentar carga.", timeout=12000)
                 expect(page.get_by_role("navigation", name="Menú principal")).not_to_be_visible()
-                expect(page.locator(".dashboard-cards, .reports-section, .case-panel")).to_have_count(0)
+                expect(page.locator(".day-summary, .reports-section, .case-panel")).to_have_count(0)
                 fixture.scenario = "normal"
                 page.get_by_role("button", name="Reintentar carga", exact=True).click()
                 self.assert_loaded_document(page)
@@ -914,7 +929,7 @@ class BrowserOperations(unittest.TestCase):
         page, fixture = self.open_login("load_page_failure")
         self.start_data_load(page)
         expect(page.locator(".data-load-panel").get_by_role("alert")).to_be_visible(timeout=12000)
-        expect(page.locator(".document-row, .dashboard-cards, .reports-section")).to_have_count(0)
+        expect(page.locator(".document-row, .day-summary, .reports-section")).to_have_count(0)
         document_reads = [read for read in fixture.reads if read["table"] == "documents"]
         self.assertTrue(any(read["query"].get("offset") == ["1000"] for read in document_reads))
         self.assertTrue(all("lawyer_id" in read["query"]["select"][0] for read in document_reads))
@@ -1022,6 +1037,102 @@ class BrowserOperations(unittest.TestCase):
         fixture.rows["case_files"] = [{"id": CASE_ID, "number": "FECHA-A"}, {"id": "cccccccc-cccc-4ccc-8ccc-000000000002", "number": "FECHA-B"}]
         fixture.movements = [{"id": 1, "document_id": DOC_ID, "status": "EN_OFICINA", "occurred_at": fixture.document["last_movement_at"], "receipt_number": None, "rejection_reason": None, "notes": None}]
 
+    def test_global_document_details_and_combined_filters(self):
+        def configure(fixture):
+            fixture.document["deed_entries"] = [
+                {"folio_forma": "F-120"},
+                {"folio_forma": "F-991", "municipality": "García", "cadastral_file_number": "C-452"},
+            ]
+            fixture.movements = [{"id": i, "documents": {"id": DOC_ID}, "receipt_number": number}
+                                 for i, number in enumerate(["B-250", "B-111"])]
+
+        page, fixture = self.open_app("normal", configure=configure)
+        search = page.get_by_label("Buscar documentos", exact=True)
+        rows = page.locator(".document-row")
+        reads = len(fixture.reads)
+        for term, detail in [("abogado de prueba", "Abogado"), ("auxiliar de prueba", "Auxiliar"),
+                             ("f-991", "Folio forma"), ("C-452", "Expediente catastral"),
+                             ("b-111", "Boleta"), ("garcia", "García")]:
+            search.fill(term)
+            expect(rows).to_have_count(1)
+            expect(rows.locator(".search-match")).to_contain_text(detail)
+        page.get_by_label("Filtrar por dependencia").select_option(label="REGISTRO PÚBLICO")
+        page.get_by_label("Filtrar por estatus").select_option("ENVIADO")
+        expect(rows).to_have_count(0)
+        page.get_by_label("Filtrar por estatus").select_option("EN_OFICINA")
+        expect(rows).to_have_count(1)
+        page.get_by_role("button", name="Limpiar filtros").click()
+        expect(search).to_have_value("")
+        expect(page.get_by_label("Filtrar por dependencia")).to_have_value("")
+        expect(page.get_by_label("Filtrar por estatus")).to_have_value("")
+        self.assertEqual(len(fixture.reads), reads)
+
+    def test_case_pending_and_timeline(self):
+        def configure(f):
+            self.office_date_fixture(f)
+            f.document.update(label="Libertad de gravamen", status="RECHAZADO")
+            other = f.extra_documents[0]
+            other.update(label="Inscripción", status="AUTORIZADO")
+            other["case_files"] = f.document["case_files"] = {"number": "2026-0412"}
+            f.movements = [
+                {"id": 1, "document_id": DOC_ID, "status": "RECHAZADO", "occurred_at": f.document["last_movement_at"], "rejection_reason": "Revisar folio"},
+                {"id": 2, "document_id": other["id"], "status": "AUTORIZADO", "occurred_at": other["last_movement_at"]},
+                {"id": 3, "document_id": CASE_ID, "status": "ENVIADO", "occurred_at": other["last_movement_at"]},
+            ]
+
+        page, fixture = self.open_app("normal", configure=configure)
+        self.visual_navigate(page, "Buscar")
+        page.get_by_text("Ver expediente", exact=True).first.click()
+        dialog = page.get_by_role("dialog", name="Expediente 2026-0412")
+        expect(dialog.locator(".case-document-card")).to_have_count(2)
+        dialog.get_by_role("button", name="Pendientes 1").click()
+        expect(dialog.locator(".case-document-card")).to_have_count(1)
+        expect(dialog.locator(".case-late")).to_be_visible()
+        dialog.get_by_role("button", name="Movimientos").click()
+        events = dialog.locator(".case-timeline li")
+        expect(events).to_have_count(2)
+        expect(events.first).to_contain_text("Inscripción")
+        expect(events.last).to_contain_text("Revisar folio")
+        dialog.get_by_role("button", name="Documentos 2").click()
+        expect(dialog.locator(".case-document-card")).to_have_count(2)
+
+    def test_exact_case_summary_and_refresh(self):
+        def configure(fixture):
+            self.office_date_fixture(fixture)
+            for index, document in enumerate([fixture.document, fixture.extra_documents[0]]):
+                number = ["123", "1234"][index]
+                document["case_files"]["number"] = number
+                fixture.rows["case_files"][index]["number"] = number
+
+        page, fixture = self.open_app("normal", configure=configure)
+        page.get_by_role("navigation", name="Menú principal").get_by_role("button", name="Buscar", exact=True).click()
+        rows = page.locator(".document-row")
+        trigger = rows.filter(has_text="Antes de medianoche").get_by_text("Ver expediente")
+        trigger.click()
+        dialog = page.get_by_role("dialog", name="Expediente 123", exact=True)
+        expect(dialog.locator(".modal-close")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(trigger).to_be_focused()
+        trigger.click()
+        dialog.locator(".case-summary-grid button").first.click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Antes de medianoche")
+        fixture.document["label"] = "Actualizado en otro equipo"
+        page.get_by_role("button", name="Actualizar datos").click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Actualizado en otro equipo")
+        page.get_by_role("button", name="Ver todos los documentos").click()
+        page.get_by_label("Buscar documentos", exact=True).fill("123")
+        expect(rows).to_have_count(2)
+        fixture.document["label"] = "Cambio al regresar"
+        page.evaluate("""() => {
+            const now = Date.now();
+            Date.now = () => now + 65000;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        expect(rows.filter(has_text="Cambio al regresar")).to_have_count(1)
+
     def open_report(self, page):
         page.get_by_role("navigation", name="Menú principal").get_by_role("button", name="Reportes", exact=True).click()
         expect(page.get_by_text("Fechas y horas de la Ciudad de México.", exact=True)).to_be_visible()
@@ -1050,6 +1161,35 @@ class BrowserOperations(unittest.TestCase):
             {'id': '33333333-3333-4333-8333-000000000003', 'number': 'FECHA-C'},
             {'id': '33333333-3333-4333-8333-000000000004', 'number': 'FECHA-D'},
         ])
+
+    def test_response_times_and_overdue_details(self):
+        def configure(f):
+            self.overdue_notice_fixture(f)
+            f.movements = [
+                {"id": i, "document_id": doc["id"], "status": status, "occurred_at": f"2026-01-{day:02d}T12:00:00Z"}
+                for i, (doc, status, day) in enumerate([
+                    (f.extra_documents[2], "ENVIADO", 1),
+                    (f.extra_documents[0], "ENVIADO", 1),
+                    (f.extra_documents[2], "RECHAZADO", 2),
+                ])
+            ]
+        page, fixture = self.open_app("normal", configure=configure)
+        self.open_report(page)
+        expect(page.locator(".report-counts strong")).to_have_text(["2", "2", "1"])
+        page.get_by_role("button", name="Calcular tiempos de respuesta").click()
+        registry = page.locator(".agency-line").filter(has_text="REGISTRO PÚBLICO")
+        expect(registry).to_contain_text("1 día · 1 ciclo")
+        expect(page.locator(".agency-line").filter(has_text="TESORERÍA")).to_contain_text("Sin ciclos cerrados")
+        registry.click()
+        expect(page.locator(".agency-line")).to_have_count(1)
+        page.locator(".report-counts button").last.click()
+        expect(page.locator(".report-case-link")).to_have_count(1)
+        page.locator(".report-case-link").click()
+        expect(page.get_by_role("dialog", name="Expediente VENCIDO-RECHAZADO")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Limpiar filtros").click()
+        expect(page.locator(".report-case-link")).to_have_count(5)
+        self.assertEqual(fixture.operations, [])
 
     def test_report_agency_combines_filters_includes_older_catalog_names_and_resets_without_requests(self):
         page, fixture = self.open_app('normal', configure=self.report_agency_fixture)
@@ -1278,13 +1418,33 @@ window.print=()=>window.__printCalls.push({
     def case_form(self, page, number="EX-NUEVO"):
         page.get_by_role("navigation", name="Menú principal").get_by_role("button", name="Alta", exact=True).click()
         page.get_by_label("Número de expediente", exact=True).fill(number)
-        return page.get_by_role("button", name="Guardar expediente", exact=True)
+        return page.get_by_role("button", name=re.compile("^(Guardar expediente|Usar expediente existente)$"))
 
     def assert_case_selected(self, page, number="EX-NUEVO"):
         expect(page.get_by_label("Buscar expediente", exact=True)).to_have_value(number)
         expect(page.get_by_label("Número de expediente", exact=True)).to_have_value("")
         expect(page.locator(f'datalist option[value="{number}"]')).to_have_count(1)
         expect(page.get_by_role("button", name="Verificar expediente", exact=True)).not_to_be_visible()
+
+    def test_capture_reuses_team_only_for_selected_case(self):
+        page, fixture = self.open_app("creation_normal")
+        self.case_form(page, "test-001").click()
+        self.assert_case_selected(page, "TEST-001")
+        self.assertEqual(fixture.case_creations, [])
+        page.get_by_label("Tipo de documento").select_option("CERTIFICADO")
+        page.locator(".reuse-team").click()
+        expect(page.get_by_label("Abogado")).to_have_value(LAWYER_ID)
+        expect(page.get_by_label("Auxiliar")).to_have_value(AUXILIARY_ID)
+        add = page.get_by_role("button", name="Agregar documento", exact=True)
+        page.get_by_label("Número de expediente", exact=True).fill("OTRO")
+        expect(add).to_be_disabled()
+        page.get_by_text("Descartar número y usar TEST-001").click()
+        expect(add).to_be_enabled()
+        page.get_by_label("Buscar expediente", exact=True).fill("TEST-00")
+        expect(add).to_be_disabled()
+        expect(page.get_by_label("Abogado")).to_have_value("")
+        expect(page.get_by_label("Auxiliar")).to_have_value("")
+        self.assertEqual(fixture.creations, [])
 
     def test_case_normal_double_click_uses_one_insert_and_immediately_accepts_documents(self):
         page, fixture = self.open_app("case_normal")
@@ -1348,7 +1508,7 @@ window.print=()=>window.__printCalls.push({
                 expect(page.locator(".case-creation-column").get_by_role("status")).to_have_text(f"El expediente {number} ya existe. Se seleccionó para agregar documentos.")
                 self.assert_case_selected(page, number)
                 self.assertEqual(fixture.rows["case_files"], original)
-                self.assertEqual(len(fixture.case_creations), 1)
+                self.assertEqual(len(fixture.case_creations), int(outside_cache))
                 if outside_cache:
                     page.locator(".workspace-grid").screenshot(path="/tmp/rastreodoc-aviso-expediente.png")
 
@@ -1624,6 +1784,33 @@ window.print=()=>window.__printCalls.push({
         self.assertEqual(fixture.operations[0], fixture.operations[2])
         self.assertEqual(len(fixture.receipts), 1)
         self.assertEqual(len(fixture.movements), 1)
+
+    def test_scan_receipt_without_second_read(self):
+        page, fixture = self.open_app("normal")
+        self.visual_navigate(page, "Escanear")
+        page.get_by_role("button", name="ENVIADO", exact=True).click()
+        qr = page.get_by_label("Código QR", exact=True)
+        receipt = page.get_by_label("Número de boleta (excepto ISAI)", exact=True)
+        qr.fill(fixture.document["qr_token"])
+        qr.press("Enter")
+        expect(receipt).to_be_focused()
+        expect(page.locator(".scan-target")).to_contain_text("TEST-001")
+        confirm = page.get_by_role("button", name="Registrar ENVIADO", exact=True)
+        expect(confirm).to_be_disabled()
+        self.assertEqual(fixture.operations, [])
+        receipt.fill("B-451")
+        page.get_by_label("Observaciones (opcional)").fill("Entrega de prueba")
+        confirm.click()
+        expect(qr).to_be_focused()
+        expect(receipt).to_have_value("")
+        expect(page.get_by_label("Observaciones (opcional)")).to_have_value("")
+        self.assertEqual(len(fixture.operations), 1)
+        self.assertEqual(fixture.operations[0]["p_receipt_number"], "B-451")
+        qr.fill(fixture.document["qr_token"])
+        qr.press("Enter")
+        page.get_by_role("button", name="Cancelar envío").click()
+        expect(page.get_by_role("button", name="Manual", exact=True)).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(len(fixture.operations), 1)
 
     def test_delayed_scan_locks_qr_and_mode_until_its_operation_finishes(self):
         page, fixture = self.open_app("delayed_scan")

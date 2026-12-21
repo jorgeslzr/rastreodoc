@@ -24,7 +24,7 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
   const [menuOpen, setMenuOpen] = useState(false);
   const sidebar = useRef(null);
   const menuToggle = useRef(null);
-  const searchEnabled = activeView === "consulta";
+  const inSearch = activeView === "consulta";
 
   function closeMenu() {
     setMenuOpen(false);
@@ -80,11 +80,11 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
       <header className="workspace-topbar">
         <button type="button" className="menu-toggle" ref={menuToggle} aria-label="Abrir menú de navegación" aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen((open) => !open)}><Icon name="menu" /></button>
         <div className="topbar-brand"><Brand compact /></div>
-        <label className={`workspace-search${searchEnabled ? "" : " search-reference"}`}>
+        <label className="workspace-search">
           <Icon name="search" /><span className="sr-only">Buscar documentos</span>
-          <input aria-label="Buscar documentos" value={searchEnabled ? search : ""} onChange={(event) => onSearch(event.target.value)} disabled={!searchEnabled}
-            placeholder={searchEnabled ? "Buscar expediente, documento o dependencia" : "Búsqueda disponible en la sección Buscar"}
-            title={searchEnabled ? "Buscar expediente, documento o dependencia" : "Disponible en la sección Buscar"} />
+          <input type="search" aria-label="Buscar documentos" value={inSearch ? search : ""}
+            onChange={event => onSearch(event.target.value)}
+            placeholder="Buscar documentos, boletas y más" />
         </label>
         <div className="topbar-account">
           <span className="notification-indicator" role="img" aria-label={overdueCount ? `${overdueCount} documentos con seguimiento vencido` : "Sin documentos con seguimiento vencido"} title="Seguimiento vencido de documentos">
@@ -105,7 +105,6 @@ export default function WorkspaceShell({ children, priorityNotice, activeView, t
             </div>)}
           </section>
         </div>
-        <nav className="section-menu" aria-label="Accesos de sección"><NavigationItems items={navigation} activeView={activeView} onNavigate={navigate} /></nav>
         {children}
       </main>
     </div>

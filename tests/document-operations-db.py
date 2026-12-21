@@ -7,6 +7,7 @@ Never uses an existing database, connection string, or Supabase credentials.
 """
 
 import concurrent.futures
+from datetime import datetime
 import getpass
 import json
 import os
@@ -511,8 +512,11 @@ class DatabaseOperations(unittest.TestCase):
         result = self.save(original, p_requested_status="ENVIADO", p_receipt_number="B-1")
         stored = self.document(original["id"])
         self.assertEqual(result["document"]["status"], "ENVIADO")
-        self.assertEqual(result["document"]["last_movement_at"], stored["last_movement_at"])
-        self.assertGreater(stored["last_movement_at"], original["last_movement_at"])
+        # RPCs and the test connection may serialize the same instant in different zones.
+        persisted = datetime.fromisoformat(stored["last_movement_at"])
+        self.assertIsNotNone(persisted.utcoffset())
+        self.assertEqual(datetime.fromisoformat(result["document"]["last_movement_at"]), persisted)
+        self.assertGreater(persisted, datetime.fromisoformat(original["last_movement_at"]))
         self.assertEqual(self.movement_count(original["id"]), 2)
         self.assertFalse(result["duplicate"])
 
