@@ -7,7 +7,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import SectionErrorBoundary from "./section-error-boundary";
 import { BrandHeader } from "./components/brand";
 import Icon, { ActionButton } from "./components/ui";
-import { responseTimes } from "@/lib/response-times.mjs";
+import { responseTimes, agencyReport, datedCycles } from "@/lib/response-times.mjs";
 import WorkspaceShell from "./components/workspace-shell";
 import DocumentDeletionDialog from "./components/document-deletion-dialog";
 import { refreshAfterSave, scanLookupMessage } from "@/lib/operation-feedback.mjs";
@@ -313,24 +313,103 @@ function normalizeScannedToken(value) {
 }
 
 function ReportViews({ children, allowed, ...props }) {
-  const [team, setTeam] = useState(false);
+  const [view, setView] = useState("docs");
   return <>
-    {allowed && <div className="team-switch" role="group" aria-label="Vista del reporte">
-      <button aria-pressed={!team} onClick={() => setTeam(false)}>Documentos</button>
-      <button aria-pressed={team} onClick={() => setTeam(true)}>Productividad</button>
-    </div>}
-    {allowed && team ? <TeamReport {...props}/> : children}
+    <div className="team-switch report-views" role="group" aria-label="Vista del reporte">
+      <button aria-pressed={view==="docs"} onClick={() => setView("docs")}>Documentos</button>
+      {allowed && <button aria-pressed={view==="team"} onClick={() => setView("team")}>Productividad</button>}
+      <button aria-pressed={view==="times"} onClick={() => setView("times")}>Tiempos de respuesta</button>
+    </div>
+    {view==="times" ? <AgencyTimes {...props}/> : allowed && view==="team" ? <TeamReport {...props}/> : children}
   </>;
 }
 
-function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
-  const [today] = useState(() => officeDateKey(Date.now()));
-  const [start, setStart] = useState(today.slice(0,8)+"01");
-  const [end, setEnd] = useState(today);
-  const [byLawyer, setByLawyer] = useState(true);
-  const [selection, setSelection] = useState(null);
+const outcomes = { EN_OFICINA:"Recepción en oficina", AUTORIZADO:"Autorización", RECHAZADO:"Rechazo" };
+function durationLabel(days) {
+  if (days == null) return "—";
+  if (days > 0 && days < 1/1440) return "< 1 min";
+  if (days < 1/24) return Math.round(days*1440)+" min";
+  if (days < 1) return Number((days*24).toFixed(1))+" h";
+  const value = Number(days.toFixed(2));
+  return value + (value === 1 ? " día" : " días");
+}
+
+function AgencyTimes({ documents, openCase }) {
+  const { events, retry } = useMovementHistory();
+  const [start,setStart] = useState("");
+  const [end,setEnd] = useState("");
+  const [outcome,setOutcome] = useState("");
+  const [selected,setSelected] = useState(null);
   const detail = useRef(null);
-  useEffect(() => { if (selection) detail.current?.focus(); }, [selection]);
+  useEffect(()=>{ if (selected) detail.current?.focus(); },[selected]);
+  const cycles = useMemo(()=>datedCycles(events || []),[events]);
+  const {rows,total} = useMemo(()=>agencyReport(documents,cycles,start,end,outcome),[documents,cycles,start,end,outcome]);
+  const error = reportDateRangeError(start,end);
+  const chosen = rows.find(row=>row.name===selected);
+  const peak = rows[0]?.mean || 1;
+  function download() {
+    const lines = [["Dependencia","Desde","Hasta","Respuesta","Ciclos","Promedio (días)","Mediana (días)","Máximo (días)"]];
+    for (const row of [...rows,total]) {
+      lines.push([row.name ?? "General",start,end,outcomes[outcome] || "Todas",row.cycles.length,
+        ...[row.mean,row.median,row.max].map(n=>n==null?"":Number(n.toFixed(5)))]);
+    }
+    downloadCsv(lines,"tiempos-por-dependencia-"+officeDateKey(Date.now())+".csv");
+  }
+  return <section className="team-report agency-times" aria-label="Tiempos por dependencia">
+    <h2>Tiempos de respuesta por dependencia</h2>
+    <p>Del envío o reingreso a la primera respuesta registrada. Se cuentan días naturales de 24 horas, incluidos fines de semana. Se excluyen documentos archivados y envíos abiertos.</p>
+    <div className="team-controls" onChange={()=>setSelected(null)}>
+      <label>Desde<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
+      <label>Hasta<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
+      <label>Respuesta<select value={outcome} onChange={e=>setOutcome(e.target.value)}>
+        <option value="">Todas</option>{Object.entries(outcomes).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+      </select></label>
+      <button disabled={Boolean(error) || !total.cycles.length} onClick={download}>Descargar CSV</button>
+    </div>
+    <p>Las fechas corresponden a la respuesta en horario de Ciudad de México. Sin fechas se incluye todo el historial.</p>
+    {error ? <p role="alert">{error}</p> : events===null ? <p role="status">Calculando tiempos…</p> : events===false ?
+      <p role="alert">No se pudo cargar el historial completo. <button onClick={retry}>Reintentar</button></p> :
+      !total.cycles.length ? <p className="empty-state">Sin respuestas registradas para estos filtros.</p> : <>
+      <div className="time-overview">
+        <div>Promedio general<strong>{durationLabel(total.mean)}</strong></div>
+        <div>Mediana<strong>{durationLabel(total.median)}</strong></div>
+        <div>Ciclos cerrados<strong>{total.cycles.length}</strong></div>
+      </div>
+      <p>Cada ciclo pesa igual en el promedio. Selecciona una dependencia para consultar sus envíos y respuestas.</p>
+      {rows.map(row=><button className="time-row" key={row.name} disabled={!row.cycles.length}
+        aria-expanded={selected===row.name} onClick={()=>setSelected(selected===row.name?null:row.name)}>
+        <span><strong>{row.name}</strong><small>{row.cycles.length ? row.cycles.length+(row.cycles.length===1?" ciclo":" ciclos") : "Sin ciclos cerrados"}</small></span>
+        <span>Promedio <b>{durationLabel(row.mean)}</b><i aria-hidden="true" style={{width:100*row.mean/peak+"%"}}/></span>
+        <span>Mediana <b>{durationLabel(row.median)}</b></span>
+        <span>Máximo <b>{durationLabel(row.max)}</b></span>
+      </button>)}
+      {chosen && <div className="team-details" ref={detail} tabIndex={-1}>
+        <h3>{chosen.name} · {chosen.cycles.length} {chosen.cycles.length===1?"ciclo":"ciclos"}</h3>
+        <button className="secondary" onClick={()=>setSelected(null)}>Cerrar detalle</button>
+        <div className="cycle-list">{[...chosen.cycles].reverse().map((cycle,i)=>
+          <button className="team-doc" key={i} onClick={()=>openCase(cycle.doc.case_files.number)}>
+            <span>Exp. {cycle.doc.case_files.number} · {formatDocumentName(cycle.doc)}</span>
+            <span>Salida · {formatOfficeDateTime(cycle.start)}<br/>{outcomes[cycle.status]} · {formatOfficeDateTime(cycle.end)}</span>
+            <strong>{durationLabel(cycle.days)}</strong>
+          </button>)}</div>
+      </div>}
+    </>}
+  </section>;
+}
+
+function downloadCsv(lines,filename) {
+    const csv = lines.map(line => line.map(cell => {
+      const value = String(cell).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""');
+      return '"'+value+'"';
+    }).join(",")).join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+  }
+
+function useMovementHistory() {
   const [events, setEvents] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -345,6 +424,18 @@ function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
     });
     return () => controller.abort();
   }, [attempt]);
+  return { events, retry: () => { setEvents(null); setAttempt(a=>a+1); } };
+}
+
+function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
+  const [today] = useState(() => officeDateKey(Date.now()));
+  const [start, setStart] = useState(today.slice(0,8)+"01");
+  const [end, setEnd] = useState(today);
+  const [byLawyer, setByLawyer] = useState(true);
+  const [selection, setSelection] = useState(null);
+  const detail = useRef(null);
+  useEffect(() => { if (selection) detail.current?.focus(); }, [selection]);
+  const { events, retry } = useMovementHistory();
   const index = useMemo(() => activityIndex(events || [],start,end),[events,start,end]);
   const rows = productivity(documents,index,byLawyer,byLawyer ? lawyers : auxiliaries);
   const error = reportDateRangeError(start,end);
@@ -355,15 +446,7 @@ function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
   function download() {
     const lines = [[role,"Desde","Hasta",...Object.values(metrics)],...rows.map(row =>
       [row.name,start,end,...keys.map(key => row[key].length)]),["Total",start,end,...totals]];
-    const csv = lines.map(line => line.map(cell => {
-      const value = String(cell).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""');
-      return '"'+value+'"';
-    }).join(",")).join("\r\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
-    link.download = "productividad-"+role.toLowerCase()+"-"+today+".csv";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+    downloadCsv(lines,"productividad-"+role.toLowerCase()+"-"+today+".csv");
   }
   return <section className="team-report" aria-label="Productividad">
     <h2>Productividad por responsable</h2>
@@ -377,7 +460,7 @@ function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
       <button disabled={!events || Boolean(error)} onClick={download}>Descargar CSV</button>
     </div>
     {error ? <p role="alert">{error}</p> : events === null ? <p role="status">Consultando movimientos…</p> : events === false ?
-      <p role="alert">No se pudo cargar el historial completo. <button onClick={()=>{setEvents(null);setAttempt(a=>a+1);}}>Reintentar</button></p> : <>
+      <p role="alert">No se pudo cargar el historial completo. <button onClick={retry}>Reintentar</button></p> : <>
       <p>Se usa la asignación actual. Cada documento cuenta una vez por indicador, incluso si se reenvió. Los vencidos forman parte de los pendientes. Horario de Ciudad de México.</p>
       <div className="team-scroll">
         <table><thead><tr><th rowSpan={2}>{role}</th><th colSpan={2}>Carga actual</th><th colSpan={3}>Actividad del periodo</th></tr>

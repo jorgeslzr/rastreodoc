@@ -1266,6 +1266,40 @@ class BrowserOperations(unittest.TestCase):
                 self.visual_navigate(page,"Reportes")
                 expect(page.get_by_role("button",name="Productividad",exact=True)).to_have_count(int(role=="supervisor"))
 
+    def test_agency_times_by_return_date(self):
+        def configure(f):
+            f.movements = [dict(id=i,document_id=DOC_ID,status=status,occurred_at=day+"T12:00:00Z")
+                           for i,(status,day) in enumerate([("ENVIADO","2026-01-30"),("RECHAZADO","2026-02-01"),
+                               ("REENVIADO","2026-02-03"),("AUTORIZADO","2026-02-07"),("ENVIADO","2026-02-09")])]
+        page, fixture = self.open_app("normal",configure=configure)
+        self.visual_navigate(page,"Reportes")
+        page.get_by_role("button",name="Tiempos de respuesta",exact=True).click()
+        panel = page.locator(".agency-times")
+        expect(panel.locator(".time-overview strong")).to_have_text(["3 días","3 días","2"])
+        expect(panel.locator(".time-row")).to_contain_text("4 días")
+        panel.get_by_label("Desde").fill("2026-02-01")
+        panel.get_by_label("Hasta").fill("2026-02-01")
+        expect(panel.locator(".time-overview strong")).to_have_text(["2 días","2 días","1"])
+        panel.locator(".time-row").click()
+        expect(panel.locator(".team-doc")).to_contain_text("Rechazo")
+        panel.locator(".team-doc").click()
+        expect(page.get_by_role("dialog",name="Expediente TEST-001")).to_be_visible()
+        page.keyboard.press("Escape")
+        with page.expect_download() as download:
+            panel.get_by_text("Descargar CSV").click()
+        records=list(csv.reader(StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
+        self.assertEqual(records[1],["REGISTRO PÚBLICO","2026-02-01","2026-02-01","Todas","1","2","2","2"])
+        panel.get_by_role("combobox").select_option("AUTORIZADO")
+        expect(panel.get_by_text("Descargar CSV")).to_be_disabled()
+        panel.get_by_label("Hasta").fill("2026-01-01")
+        expect(panel.get_by_role("alert")).to_be_visible()
+        panel.get_by_label("Hasta").fill("2026-02-07")
+        expect(panel.locator(".time-overview strong")).to_have_text(["4 días","4 días","1"])
+        page.set_viewport_size({"width":320,"height":740})
+        panel.locator(".time-row").click()
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),321)
+        self.assertEqual(fixture.operations,[])
+
     def test_response_times_and_overdue_details(self):
         def configure(f):
             self.overdue_notice_fixture(f)
