@@ -699,7 +699,7 @@ class BrowserOperations(unittest.TestCase):
                     expect(dialog.get_by_role('button', name='Cancelar', exact=True)).to_be_enabled()
                 else:
                     expect(dialog).not_to_be_visible()
-                    expect(page.get_by_role('status')).to_contain_text('No se realizó esta eliminación')
+                    expect(page.locator('main').get_by_role('alert')).to_contain_text('No se realizó esta eliminación')
                 self.assertEqual(len(fixture.archived_documents), 1)
 
     def test_deletion_button_respects_existing_roles_and_mobile_dialog_fits(self):
@@ -1096,6 +1096,24 @@ class BrowserOperations(unittest.TestCase):
         dialog.get_by_role("button", name="Documentos 2").click()
         expect(dialog.locator(".case-document-card")).to_have_count(2)
 
+    def test_empty_case_search_returns_keyboard_focus(self):
+        def configure(fixture):
+            fixture.rows["case_files"].append({"id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000042", "number": "VACIO-42"})
+
+        page, fixture = self.open_app("normal", configure=configure)
+        page.get_by_label("Buscar documentos", exact=True).fill("vacio-42")
+        row = page.locator(".case-search-row")
+        expect(row).to_contain_text("Sin documentos activos")
+        trigger = row.get_by_role("button", name="Ver expediente")
+        trigger.press("Enter")
+        dialog = page.get_by_role("dialog", name="Expediente VACIO-42")
+        expect(dialog.locator(".modal-close")).to_be_focused()
+        expect(dialog).to_contain_text("Sin documentos activos")
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(trigger).to_be_focused()
+        self.assertEqual(fixture.operations, [])
+
     def test_exact_case_summary_and_refresh(self):
         def configure(fixture):
             self.office_date_fixture(fixture)
@@ -1136,6 +1154,7 @@ class BrowserOperations(unittest.TestCase):
     def open_report(self, page):
         page.get_by_role("navigation", name="Menú principal").get_by_role("button", name="Reportes", exact=True).click()
         expect(page.get_by_text("Fechas y horas de la Ciudad de México.", exact=True)).to_be_visible()
+        page.locator(".report-advanced-filters summary").click()
 
     @staticmethod
     def report_agency_fixture(fixture):
@@ -1243,13 +1262,13 @@ class BrowserOperations(unittest.TestCase):
         agency_name = 'RESISTO PÚBLICO & ARCHIVO <CENTRO>'
         page.get_by_label('Dependencia').select_option(agency_name)
         with page.expect_download() as downloaded:
-            page.get_by_role('button', name='Exportar a Excel', exact=True).click()
+            page.get_by_role('button', name='Descargar CSV para Excel', exact=True).click()
         records = list(csv.reader(StringIO(Path(downloaded.value.path()).read_text(encoding='utf-8-sig'))))
         self.assertEqual(len(records), 2)
         self.assertEqual(records[1][2], 'FECHA-D')
         self.assertEqual(records[1][9], agency_name)
         with page.expect_popup() as viewed:
-            page.get_by_role('button', name='Ver PDF', exact=True).click()
+            page.get_by_role('button', name='Vista para guardar como PDF', exact=True).click()
         popup = viewed.value
         expect(popup.locator('header')).to_contain_text('Dependencia: ' + agency_name)
         expect(popup.locator('tbody tr')).to_have_count(1)
@@ -1272,6 +1291,7 @@ class BrowserOperations(unittest.TestCase):
                     fixture.rows['profiles'][0]['role'] = 'consulta'
                 page, _ = self.open_app('normal', configure=configure, context_options={'viewport': {'width': width, 'height': height}, 'is_mobile': True, 'has_touch': True})
                 self.visual_navigate(page, 'Reportes')
+                page.locator(".report-advanced-filters summary").click()
                 agency = page.get_by_label('Dependencia')
                 agency.select_option('TESORERÍA MUNICIPAL')
                 expect(page.locator('.report-table tbody tr')).to_have_count(2)
@@ -1318,7 +1338,7 @@ class BrowserOperations(unittest.TestCase):
         # office day even though UTC is already the next day.
         page.clock.set_fixed_time(datetime(2026, 11, 12, 5, 30, tzinfo=timezone.utc))
         with page.expect_download() as downloaded:
-            page.get_by_role("button", name="Exportar a Excel", exact=True).click()
+            page.get_by_role("button", name="Descargar CSV para Excel", exact=True).click()
         download = downloaded.value
         self.assertEqual(download.suggested_filename, "reporte-rastreadoc-2026-11-11.csv")
         records = list(csv.reader(StringIO(Path(download.path()).read_text(encoding="utf-8-sig"))))
@@ -1327,7 +1347,7 @@ class BrowserOperations(unittest.TestCase):
         self.assertEqual(records[1][2], "FECHA-A")
         self.assertRegex(records[1][0], r"11/11/2026.*23:30:00")
         with page.expect_popup() as viewed:
-            page.get_by_role("button", name="Ver PDF", exact=True).click()
+            page.get_by_role("button", name="Vista para guardar como PDF", exact=True).click()
         popup = viewed.value
         expect(popup.locator("tbody tr")).to_have_count(1)
         expect(popup.locator("tbody tr td").first).to_have_text(records[1][0])
@@ -1347,12 +1367,12 @@ class BrowserOperations(unittest.TestCase):
         page.get_by_label("Desde", exact=True).fill("2026-11-12")
         page.get_by_label("Hasta", exact=True).fill("2026-11-11")
         expect(report.get_by_role("alert")).to_have_text("La fecha Desde no puede ser posterior a Hasta.")
-        for action in ["Imprimir", "Exportar a Excel", "Ver PDF"]:
+        for action in ["Imprimir", "Descargar CSV para Excel", "Vista para guardar como PDF"]:
             expect(page.get_by_role("button", name=action, exact=True)).to_be_disabled()
         expect(page.locator(".reports-heading strong")).to_have_text("Revisa las fechas")
         page.get_by_label("Hasta", exact=True).fill("2026-11-12")
         expect(report.get_by_role("alert")).not_to_be_visible()
-        for action in ["Imprimir", "Exportar a Excel", "Ver PDF"]:
+        for action in ["Imprimir", "Descargar CSV para Excel", "Vista para guardar como PDF"]:
             expect(page.get_by_role("button", name=action, exact=True)).to_be_enabled()
         expect(page.locator(".report-table tbody tr")).to_contain_text("FECHA-B")
 
@@ -1468,7 +1488,7 @@ window.print=()=>window.__printCalls.push({
         self.case_form(page).click()
         verify = page.get_by_role("button", name="Verificar expediente", exact=True)
         expect(verify).to_be_enabled()
-        expect(page.get_by_role("status")).to_contain_text("Podría haberse guardado")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("Podría haberse guardado")
         expect(page.get_by_label("Número de expediente", exact=True)).to_be_disabled()
         expect(page.get_by_label("Buscar expediente", exact=True)).to_be_disabled()
         page.evaluate("()=>window.location.reload()")
@@ -1515,7 +1535,7 @@ window.print=()=>window.__printCalls.push({
     def test_case_known_rollback_unlocks_the_form_for_a_corrected_capture(self):
         page, fixture = self.open_app("case_rollback")
         self.case_form(page).click()
-        expect(page.get_by_role("status")).to_contain_text("No se guardó el expediente.")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("No se guardó el expediente.")
         expect(page.get_by_label("Número de expediente", exact=True)).to_be_enabled()
         expect(page.get_by_label("Número de expediente", exact=True)).to_have_value("EX-NUEVO")
         page.get_by_label("Número de expediente", exact=True).fill("EX-CORREGIDO")
@@ -1611,7 +1631,7 @@ window.print=()=>window.__printCalls.push({
         verify = page.get_by_role("button", name="Verificar alta", exact=True)
         expect(verify).to_be_visible()
         expect(page.get_by_label("Buscar expediente", exact=True)).to_be_disabled()
-        expect(page.get_by_role("status")).to_contain_text("El documento podría haberse guardado")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("El documento podría haberse guardado")
         self.assertEqual(len(fixture.created_documents), 1)
         page.evaluate("()=>window.location.reload()")
         deadline = time.monotonic() + 5
@@ -1679,7 +1699,7 @@ window.print=()=>window.__printCalls.push({
         page.evaluate("()=>{window.__originalOpen=window.open;window.open=()=>null;}")
         print_button = page.get_by_role("button", name="Imprimir QR seleccionados (1)", exact=True)
         print_button.click()
-        expect(page.get_by_role("status")).to_contain_text("Permite las ventanas emergentes")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("Permite las ventanas emergentes")
         expect(print_button).to_be_enabled()
         page.evaluate("()=>{window.open=window.__originalOpen;}")
         self.spy_print(page)
@@ -1716,7 +1736,7 @@ window.print=()=>window.__printCalls.push({
         page.get_by_role("button", name="Marcar ENVIADO", exact=True).click()
         verify = page.get_by_role("button", name="Verificar guardado", exact=True)
         expect(verify).to_be_visible()
-        expect(page.get_by_role("status")).to_contain_text("No se pudo confirmar el guardado")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("No se pudo confirmar el guardado")
         self.assertEqual(len(fixture.operations), 1)
         verify.click()
         expect(page.get_by_role("status")).to_contain_text("Guardado confirmado. Estatus actual: ENVIADO.")
@@ -1735,7 +1755,7 @@ window.print=()=>window.__printCalls.push({
         dialog.get_by_label("Estatus correcto").select_option("AUTORIZADO")
         dialog.get_by_role("button", name="Guardar cambios", exact=True).click()
         expect(dialog).not_to_be_visible()
-        expect(page.get_by_role("status")).to_contain_text("Esta operación no se guardó.")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("Esta operación no se guardó.")
         expect(page.get_by_text("TEST-001 · CERTIFICADO — Cambio de otra computadora", exact=True)).to_be_visible()
         self.assertEqual(len(fixture.operations), 1)
         args = fixture.operations[0]
@@ -1772,7 +1792,7 @@ window.print=()=>window.__printCalls.push({
         verify = page.get_by_role("button", name="Verificar guardado", exact=True)
         expect(verify).to_be_visible()
         verify.click()
-        expect(page.get_by_role("status")).to_contain_text("No se pudo confirmar el guardado")
+        expect(page.locator('main').get_by_role("alert")).to_contain_text("No se pudo confirmar el guardado")
         expect(verify).to_be_visible()
         expect(page.get_by_role("button", name="Marcar ENVIADO", exact=True)).to_be_disabled()
         self.assertEqual(len(fixture.operations), 2)
@@ -1810,6 +1830,37 @@ window.print=()=>window.__printCalls.push({
         qr.press("Enter")
         page.get_by_role("button", name="Cancelar envío").click()
         expect(page.get_by_role("button", name="Manual", exact=True)).to_have_attribute("aria-pressed", "true")
+
+    def test_individual_send_validates_receipt_and_returns_to_lookup_only(self):
+        page, fixture = self.open_app("normal", context_options={
+            "viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True,
+        })
+        self.visual_navigate(page, "Buscar")
+        page.locator(".document-row").first.get_by_role("button", name="Registrar envío", exact=True).click()
+        scanner = page.locator(".scanner-section")
+        qr = scanner.get_by_role("textbox", name="Código QR", exact=True)
+        receipt = scanner.get_by_role("textbox", name="Número de boleta", exact=True)
+        send = scanner.get_by_role("button", name="Registrar envío", exact=True)
+        expect(qr).not_to_be_visible()
+        expect(scanner.get_by_role("group", name="Operación automática al escanear")).not_to_be_visible()
+        send.click()
+        expect(receipt).to_be_focused()
+        expect(receipt).to_have_attribute("aria-invalid", "true")
+        expect(scanner.get_by_role("alert")).to_have_text("Escribe el número de boleta antes de registrar el envío.")
+        expect(scanner.get_by_role("alert")).to_be_in_viewport()
+        self.assertEqual(fixture.operations, [])
+
+        receipt.fill("BOLETA-INDIVIDUAL")
+        send.click()
+        expect(page.get_by_role("status")).to_contain_text("Movimiento registrado: ENVIADO.")
+        self.assertEqual(len(fixture.operations), 1)
+        self.assertEqual(fixture.operations[0]["p_document_id"], DOC_ID)
+        self.assertEqual(fixture.operations[0]["p_receipt_number"], "BOLETA-INDIVIDUAL")
+
+        expect(scanner.get_by_text("Sin modo automático:", exact=False)).to_be_visible()
+        qr.fill(fixture.document["qr_token"])
+        qr.press("Enter")
+        expect(scanner.get_by_role("button", name="Enviar", exact=True)).to_be_visible()
         self.assertEqual(len(fixture.operations), 1)
 
     def test_delayed_scan_locks_qr_and_mode_until_its_operation_finishes(self):
