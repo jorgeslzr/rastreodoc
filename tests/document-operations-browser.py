@@ -1227,6 +1227,19 @@ class BrowserOperations(unittest.TestCase):
             {'id': '33333333-3333-4333-8333-000000000004', 'number': 'FECHA-D'},
         ])
 
+    def test_executive(self):
+        page,_=self.open_app("normal")
+        self.visual_navigate(page,"Reportes")
+        page.get_by_role("button",name="Ejecutivo",exact=True).click()
+        panel=page.locator(".executive")
+        expect(panel.get_by_text("Comparativa mensual")).to_be_visible()
+        panel.locator("select").select_option("7")
+        panel.get_by_text("Auxiliares",exact=True).click()
+        page.set_viewport_size({"width":390,"height":844})
+        assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        panel.get_by_text("Ver productividad completa").click()
+        expect(panel).to_have_count(0)
+
     def test_activity_report(self):
         def configure(f):
             doc=copy.deepcopy(f.document)
@@ -1305,6 +1318,7 @@ class BrowserOperations(unittest.TestCase):
                 self.visual_navigate(page,"Reportes")
                 expect(page.get_by_role("button",name="Productividad",exact=True)).to_have_count(int(role=="supervisor"))
                 expect(page.get_by_role("button",name="Bitácora",exact=True)).to_have_count(int(role=="supervisor"))
+                expect(page.get_by_role("button",name="Ejecutivo",exact=True)).to_have_count(int(role=="supervisor"))
 
     def test_agency_times_by_return_date(self):
         def configure(f):

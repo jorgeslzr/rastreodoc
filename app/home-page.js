@@ -1,6 +1,7 @@
 "use client";
 
 import { actions, activityEntries, filterActivity } from "@/lib/activity.mjs";
+import { overview, monthly } from "@/lib/executive.mjs";
 import { activityIndex, metrics, productivity } from "@/lib/productivity.mjs";
 import { deadline, defaultSent, labels as deadlineLabels } from "@/lib/deadlines.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -392,16 +393,85 @@ function ActivityReport({profiles}) {
   </section>;
 }
 
+function Executive({ documents, lawyers, auxiliaries, openCase, currentTime, navigate }) {
+  const [threshold,setThreshold] = useState(15);
+  const [legal,setLegal] = useState(true);
+  const [limit,setLimit] = useState(5);
+  const { events,retry } = useMovementHistory();
+  const { active,closed,idle,due,tracked } = overview(documents,currentTime,threshold);
+  const report = useMemo(()=>events && monthly(documents,events,currentTime),[documents,events,currentTime]);
+  const staff = report && productivity(documents,report.current.index,legal,legal ? lawyers : auxiliaries)
+    .filter(row=>row.sent.length || row.approved.length || row.rejected.length)
+    .sort((a,b)=>b.approved.length-a.approved.length || b.sent.length-a.sent.length);
+  const inTime = tracked-due.LATE;
+  const date = day=>day.split("-").reverse().join("/");
+  return <section className="team-report executive" aria-label="Dashboard ejecutivo">
+    <h2>Dashboard ejecutivo</h2>
+    <p>{date(officeDateKey(currentTime))} · Ciudad de México · Solo expedientes con documentos sin archivar</p>
+    <div className="exec-stats">
+      {[[active,"Expedientes activos","Con pendientes"],[closed,"Concluidos","Todo autorizado"],
+        [due.LATE,"Documentos vencidos","Fuera de plazo"],[due.SOON,"Por vencer","Hoy o en 1 a 3 días"]].map(([n,title,hint])=>
+        <div key={title}><span>{title}</span><strong>{n.toLocaleString("es-MX")}</strong><small>{hint}</small></div>)}
+    </div>
+    <div className="exec-grid">
+      <article>
+        <h3>Cumplimiento de plazos</h3>
+        <strong className="exec-rate">{tracked ? (100*inTime/tracked).toFixed(1)+" %" : "—"}</strong>
+        {tracked ? <><progress aria-label="Seguimientos en plazo" value={inTime} max={tracked}/>
+          <p>{inTime} de {tracked} documentos con plazo vigente o vencido siguen a tiempo. Incluye los que están por vencer.</p></> :
+          <p>Sin documentos con plazo evaluable.</p>}
+        <button className="secondary" onClick={()=>navigate("docs")}>Consultar documentos</button>
+      </article>
+      <article>
+        <h3>Sin movimiento · {idle.length}</h3>
+        <label>Último movimiento hace al menos <select value={threshold} onChange={e=>{setThreshold(Number(e.target.value));setLimit(5);}}>
+          {[7,15,30].map(n=><option key={n} value={n}>{n} días</option>)}</select></label>
+        {!idle.length && <p>Sin expedientes activos en este rango.</p>}
+        {idle.slice(0,limit).map(c=><button className="exec-line" key={c.number} onClick={()=>openCase(c.number)}>
+          <span>Exp. {c.number}</span><b>{elapsedDays(c.last,currentTime)} días ›</b></button>)}
+        {idle.length>limit && <button className="secondary" onClick={()=>setLimit(limit+10)}>Ver más</button>}
+      </article>
+    </div>
+    {events===null ? <p role="status">Cargando movimientos…</p> : events===false ?
+      <p role="alert">No se pudo cargar el historial. <button onClick={retry}>Reintentar</button></p> :
+      <div className="exec-grid">
+        <article>
+          <h3>Comparativa mensual</h3>
+          <p>Documentos únicos por indicador desde el día 1 de cada mes.</p>
+          <div className="exec-line"><span>Hasta el</span><b>{date(report.prior.end)}</b><b>{date(report.current.end)}</b></div>
+          {Object.keys(report.current.totals).map(key=><div className="exec-line" key={key}>
+            <span>{metrics[key]}</span><b>{report.prior.totals[key]}</b><b>{report.current.totals[key]}</b></div>)}
+        </article>
+        <article>
+          <h3>Respuesta por dependencia</h3>
+          <p>Mayor tiempo promedio primero · Respuestas de este mes</p>
+          {report.agencies.slice(0,5).map(r=><div className="exec-line" key={r.name}><span>{r.name} ({r.cycles.length})</span><b>{durationLabel(r.mean)}</b></div>)}
+          {!report.agencies.length && <p>Sin ciclos cerrados este mes.</p>}
+          <button className="secondary" onClick={()=>navigate("times")}>Ver tiempos de respuesta</button>
+        </article>
+        <article className="exec-team">
+          <h3>Productividad del mes</h3>
+          <p>Hasta cinco responsables con actividad, por autorizaciones y luego por envíos. Se usa la asignación actual.</p>
+          <div className="team-switch">{["Abogados","Auxiliares"].map((s,i)=><button key={s} aria-pressed={legal===!i} onClick={()=>setLegal(!i)}>{s}</button>)}</div>
+          {staff.length ? <><div className="exec-line"><span>Responsable</span><b>Enviados</b><b>Autorizados</b></div>
+          {staff.slice(0,5).map(row=><div className="exec-line" key={row.id}><span>{row.name}</span><b>{row.sent.length}</b><b>{row.approved.length}</b></div>)}</> : <p>Sin actividad este mes.</p>}
+          <button className="secondary" onClick={()=>navigate("team")}>Ver productividad completa</button>
+        </article>
+      </div>}
+  </section>;
+}
+
 function ReportViews({ children, allowed, ...props }) {
   const [view, setView] = useState("docs");
   return <>
     <div className="team-switch report-views" role="group" aria-label="Vista del reporte">
       <button aria-pressed={view==="docs"} onClick={() => setView("docs")}>Documentos</button>
+      {allowed && <button aria-pressed={view==="executive"} onClick={()=>setView("executive")}>Ejecutivo</button>}
       {allowed && <button aria-pressed={view==="team"} onClick={() => setView("team")}>Productividad</button>}
       {allowed && <button aria-pressed={view==="activity"} onClick={()=>setView("activity")}>Bitácora</button>}
       <button aria-pressed={view==="times"} onClick={() => setView("times")}>Tiempos de respuesta</button>
     </div>
-    {allowed && view==="activity" ? <ActivityReport profiles={props.profiles}/> : view==="times" ? <AgencyTimes {...props}/> : allowed && view==="team" ? <TeamReport {...props}/> : children}
+    {allowed && view==="executive" ? <Executive {...props} navigate={setView}/> : allowed && view==="activity" ? <ActivityReport profiles={props.profiles}/> : view==="times" ? <AgencyTimes {...props}/> : allowed && view==="team" ? <TeamReport {...props}/> : children}
   </>;
 }
 
@@ -2491,7 +2561,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         )}
       </section>}
       {activeView === "reportes" && <section className="reports-section">
-        <ReportViews allowed={canManageAll} profiles={profiles} documents={documents} lawyers={lawyers} auxiliaries={auxiliaries} openCase={openCasePreview}>
+        <ReportViews currentTime={currentTime} allowed={canManageAll} profiles={profiles} documents={documents} lawyers={lawyers} auxiliaries={auxiliaries} openCase={openCasePreview}>
         <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Seguimiento de documentos</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
