@@ -1227,6 +1227,45 @@ class BrowserOperations(unittest.TestCase):
             {'id': '33333333-3333-4333-8333-000000000004', 'number': 'FECHA-D'},
         ])
 
+    def test_productivity(self):
+        def configure(f):
+            f.document.update(status="AUTORIZADO")
+            f.movements = [dict(id=i,document_id=DOC_ID,status=status,occurred_at="2026-11-03T12:00:00Z")
+                           for i,status in enumerate(["ENVIADO","REENVIADO","AUTORIZADO"])]
+        page, fixture = self.open_app("normal",configure=configure)
+        self.visual_navigate(page,"Reportes")
+        page.get_by_role("button",name="Productividad",exact=True).click()
+        panel = page.locator(".team-report")
+        panel.get_by_label("Desde").fill("2026-11-01")
+        panel.get_by_label("Hasta").fill("2026-11-30")
+        expect(panel.locator("tfoot td")).to_have_text(["0","0","1","1","0"])
+        panel.get_by_text("Auxiliares",exact=True).click()
+        panel.get_by_role("button",name="Auxiliar de prueba · Autorizados 1").click()
+        panel.locator(".team-doc").click()
+        expect(page.get_by_role("dialog",name="Expediente TEST-001")).to_be_visible()
+        page.keyboard.press("Escape")
+        with page.expect_download() as download:
+            panel.get_by_text("Descargar CSV").click()
+        records=list(csv.reader(StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
+        self.assertEqual(records[1],["Auxiliar de prueba","2026-11-01","2026-11-30","0","0","1","1","0"])
+        panel.get_by_label("Hasta").fill("2026-10-31")
+        expect(panel.get_by_role("alert")).to_be_visible()
+        expect(panel.get_by_text("Descargar CSV")).to_be_disabled()
+        page.set_viewport_size({"width":320,"height":740})
+        panel.get_by_label("Hasta").fill("2026-11-02")
+        expect(panel.locator("tfoot td")).to_have_text(["0"]*5)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),321)
+        self.assertEqual(fixture.operations,[])
+
+    def test_productivity_access(self):
+        for role in ["empleado","consulta","supervisor"]:
+            with self.subTest(role=role):
+                def configure(f):
+                    f.rows["profiles"][0]["role"]=role
+                page,_=self.open_app("normal",configure=configure)
+                self.visual_navigate(page,"Reportes")
+                expect(page.get_by_role("button",name="Productividad",exact=True)).to_have_count(int(role=="supervisor"))
+
     def test_response_times_and_overdue_details(self):
         def configure(f):
             self.overdue_notice_fixture(f)

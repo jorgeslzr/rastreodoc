@@ -1,5 +1,6 @@
 "use client";
 
+import { activityIndex, metrics, productivity } from "@/lib/productivity.mjs";
 import { deadline, defaultSent, labels as deadlineLabels } from "@/lib/deadlines.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -309,6 +310,94 @@ function normalizeScannedToken(value) {
   }
 
   return tokenPart.trim();
+}
+
+function ReportViews({ children, allowed, ...props }) {
+  const [team, setTeam] = useState(false);
+  return <>
+    {allowed && <div className="team-switch" role="group" aria-label="Vista del reporte">
+      <button aria-pressed={!team} onClick={() => setTeam(false)}>Documentos</button>
+      <button aria-pressed={team} onClick={() => setTeam(true)}>Productividad</button>
+    </div>}
+    {allowed && team ? <TeamReport {...props}/> : children}
+  </>;
+}
+
+function TeamReport({ documents, lawyers, auxiliaries, openCase }) {
+  const [today] = useState(() => officeDateKey(Date.now()));
+  const [start, setStart] = useState(today.slice(0,8)+"01");
+  const [end, setEnd] = useState(today);
+  const [byLawyer, setByLawyer] = useState(true);
+  const [selection, setSelection] = useState(null);
+  const detail = useRef(null);
+  useEffect(() => { if (selection) detail.current?.focus(); }, [selection]);
+  const [events, setEvents] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadCompleteData([signal => fetchAllPages((from,to) => supabase.from("movements")
+      .select("id, document_id, status, occurred_at, documents!inner(archived_at)")
+      .is("documents.archived_at",null).order("occurred_at").order("id").range(from,to),signal)
+    ], { signal: controller.signal }).then(([data]) => {
+      if (!controller.signal.aborted) setEvents(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setEvents(false);
+    });
+    return () => controller.abort();
+  }, [attempt]);
+  const index = useMemo(() => activityIndex(events || [],start,end),[events,start,end]);
+  const rows = productivity(documents,index,byLawyer,byLawyer ? lawyers : auxiliaries);
+  const error = reportDateRangeError(start,end);
+  const keys = Object.keys(metrics);
+  const selected = rows.find(row => row.id === selection?.id);
+  const totals = keys.map(key => rows.reduce((sum,row) => sum + row[key].length,0));
+  const role = byLawyer ? "Abogado" : "Auxiliar";
+  function download() {
+    const lines = [[role,"Desde","Hasta",...Object.values(metrics)],...rows.map(row =>
+      [row.name,start,end,...keys.map(key => row[key].length)]),["Total",start,end,...totals]];
+    const csv = lines.map(line => line.map(cell => {
+      const value = String(cell).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""');
+      return '"'+value+'"';
+    }).join(",")).join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
+    link.download = "productividad-"+role.toLowerCase()+"-"+today+".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+  }
+  return <section className="team-report" aria-label="Productividad">
+    <h2>Productividad por responsable</h2>
+    <p>Los pendientes y vencidos reflejan la carga actual. Las fechas solo filtran envíos, autorizaciones y rechazos de documentos sin archivar.</p>
+    <div className="team-controls">
+      <div className="team-switch" role="group" aria-label="Agrupar por">
+        {[true,false].map(value => <button key={String(value)} aria-pressed={value===byLawyer} onClick={() => {setByLawyer(value); setSelection(null);}}>{value ? "Abogados" : "Auxiliares"}</button>)}
+      </div>
+      <label>Desde<input type="date" value={start} onChange={e=>{setStart(e.target.value);setSelection(null);}}/></label>
+      <label>Hasta<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setSelection(null);}}/></label>
+      <button disabled={!events || Boolean(error)} onClick={download}>Descargar CSV</button>
+    </div>
+    {error ? <p role="alert">{error}</p> : events === null ? <p role="status">Consultando movimientos…</p> : events === false ?
+      <p role="alert">No se pudo cargar el historial completo. <button onClick={()=>{setEvents(null);setAttempt(a=>a+1);}}>Reintentar</button></p> : <>
+      <p>Se usa la asignación actual. Cada documento cuenta una vez por indicador, incluso si se reenvió. Los vencidos forman parte de los pendientes. Horario de Ciudad de México.</p>
+      <div className="team-scroll">
+        <table><thead><tr><th rowSpan={2}>{role}</th><th colSpan={2}>Carga actual</th><th colSpan={3}>Actividad del periodo</th></tr>
+          <tr>{keys.map(key=><th key={key}>{metrics[key]}</th>)}</tr></thead>
+          <tbody>{rows.map(row => <tr key={row.id}><th scope="row">{row.name}</th>
+            {keys.map(key => <td key={key}>{row[key].length ? <button className={key} aria-pressed={selected===row && selection.key===key}
+              aria-label={row.name+" · "+metrics[key]+" "+row[key].length}
+              onClick={()=>setSelection({id:row.id,key})}>{row[key].length}</button> : 0}</td>)}
+          </tr>)}</tbody>
+          <tfoot><tr><th>Total</th>{totals.map((n,i)=><td key={keys[i]}>{n}</td>)}</tr></tfoot>
+        </table>
+      </div>
+      {selected ? <div className="team-details" ref={detail} tabIndex={-1}><h3>{selected.name} · {metrics[selection.key]} ({selected[selection.key].length})</h3>
+        <button className="secondary" onClick={()=>setSelection(null)}>Cerrar detalle</button>
+        {selected[selection.key].map(doc => <button key={doc.id} className="team-doc" onClick={()=>openCase(doc.case_files.number)}>
+          <span>Exp. {doc.case_files.number} · {formatDocumentName(doc)}</span>
+          <span>Actual · {formatStatus(doc.status)}</span><DeadlineBadge item={doc}/>
+        </button>)}</div> : <p>Selecciona una cifra para consultar sus documentos y abrir el expediente.</p>}
+    </>}
+  </section>;
 }
 
 function ReportSummary({ rows, onAgency, onAlert, alert }) {
@@ -2238,6 +2327,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
         )}
       </section>}
       {activeView === "reportes" && <section className="reports-section">
+        <ReportViews allowed={canManageAll} documents={documents} lawyers={lawyers} auxiliaries={auxiliaries} openCase={openCasePreview}>
         <div className="reports-heading"><div><p className="eyebrow">DOCUMENTOS ACTUALES</p><h2>Seguimiento de documentos</h2></div><strong>{reportRangeError ? "Revisa las fechas" : `${filteredReportDocuments.length} documentos`}</strong></div>
         <p className="report-timezone">Fechas y horas de la Ciudad de México.</p>
         <div className="report-actions"><ActionButton icon="print" onClick={() => openPrintableReport(true)} disabled={Boolean(reportRangeError)}>Imprimir</ActionButton><ActionButton icon="spreadsheet" className="secondary export-excel" onClick={exportReportToExcel} disabled={Boolean(reportRangeError)}>Descargar CSV para Excel</ActionButton><ActionButton icon="pdf" className="secondary export-pdf" onClick={() => openPrintableReport(false)} disabled={Boolean(reportRangeError)}>Vista para guardar como PDF</ActionButton></div>
@@ -2269,6 +2359,7 @@ export default function HomePage({ initialView = "panel" } = {}) {
           {filteredReportDocuments.map((movement) => <tr key={movement.id}><td>{movement.date_label}</td><td><strong>{elapsedDays(movement.occurred_at, currentTime)}</strong><DeadlineBadge item={movement.documents}/></td><td><button className="report-case-link" onClick={() => openCasePreview(movement.documents.case_files.number)}>{movement.documents.case_files.number}</button></td><td>{movement.documents?.auxiliaries?.name || "—"}</td><td>{movement.documents ? formatDocumentName(movement.documents) : ""}</td><td>{deedColumn(movement.documents, "folio_forma") || "—"}</td><td>{deedColumn(movement.documents, "municipality") || "—"}</td><td>{deedColumn(movement.documents, "cadastral_file_number") || "—"}</td><td>{movement.documents?.lawyers?.name || "—"}</td><td>{movement.documents?.agencies?.name}</td><td><strong className="document-status" data-status={movement.documents?.status}>{formatStatus(movement.documents?.status)}</strong></td><td>{movement.receipt_number || "—"}</td></tr>)}
           {filteredReportDocuments.length === 0 && <tr><td colSpan="12">{reportRangeError ? "Revisa el rango de fechas." : "No hay documentos que coincidan con estos filtros."}</td></tr>}
         </tbody></table></div>
+        </ReportViews>
       </section>}
 
       {activeView === "catalogos" && <section className="catalogs-section standalone">

@@ -523,3 +523,33 @@ h1 { color:var(--ink); letter-spacing:-.035em; }
  .due-board > div { flex-basis:100%; }
  .due-board button { flex-basis:108px; padding:10px 8px; font-size:12px; }
 }
+
+.team-switch { display:inline-flex; max-width:100%; gap:4px; background:var(--surface-muted); padding:4px; border-radius:12px; margin-bottom:20px; }
+.team-switch button { background:transparent; color:var(--ink); padding:10px 14px; font-size:14px; min-height:40px; }
+.team-switch button[aria-pressed=true] { background:var(--carbon); color:var(--ivory); }
+.team-report h2 { margin:0; font-size:26px; }
+.team-report p { font-size:14px; line-height:1.5; color:var(--muted); }
+.team-controls { display:flex; flex-wrap:wrap; align-items:end; gap:14px; margin:20px 0; }
+.team-controls label,.team-controls .team-switch { margin:0; }
+.team-controls label { flex:1 1 150px; min-width:0; }
+.team-scroll { overflow:auto; max-height:60vh; border:1px solid var(--line); border-radius:14px; }
+.team-report table { border-spacing:0; width:100%; min-width:740px; font-size:14px; font-variant-numeric:tabular-nums; }
+.team-report th,.team-report td { text-align:center; border-bottom:1px solid var(--line); padding:6px; background:white; }
+.team-report th { padding:13px; }
+.team-report tr > th[scope=row],.team-report th[rowspan],.team-report tfoot th { position:sticky; left:0; text-align:left; width:24%; max-width:200px; overflow-wrap:anywhere; }
+.team-report thead th,.team-report tfoot :is(th,td) { background:var(--surface-muted); font-weight:bold; }
+.team-report thead tr:first-child th[colspan] { background:var(--carbon); color:white; }
+.team-report thead tr:first-child th:last-child { background:#eee5ce; color:var(--ink); }
+.team-report td button { padding:8px; min-width:50px; min-height:40px; color:var(--ink); background:var(--surface-muted); }
+.team-report td .approved { color:#146040; background:#e5f5ed; }
+.team-report td .late { color:#982d23; background:#ffebe6; }
+.team-report td button:is(:hover,[aria-pressed=true]) { box-shadow:inset 0 0 0 2px currentColor; }
+.team-details { margin-top:20px; }
+.team-details h3 { margin:0 0 12px; overflow-wrap:anywhere; }
+.team-doc { display:flex; gap:10px; align-items:center; justify-content:space-between; width:100%; text-align:left; margin-top:8px; color:var(--ink); background:var(--surface-muted); flex-wrap:wrap; overflow-wrap:anywhere; }
+@media(max-width:600px) {
+ .team-switch button { font-size:12px; padding:8px; }
+ .team-controls > * { width:100%; }
+ .team-controls .team-switch button { flex:1; }
+ .team-report tr > th[scope=row],.team-report th[rowspan],.team-report tfoot th { max-width:110px; padding:8px; font-size:12px; }
+}
